@@ -1,2 +1,6 @@
-# Bot_DIscord_A3
-Nghịch tí cho đỡ chán
+# Bot_Discord_A3
+
+## Function:
+* [ ] - Tìm thời gian rảnh chung
+* [ ] - Memorizer
+
