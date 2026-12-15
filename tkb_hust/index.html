@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xếp TKB HUST</title>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("tkb_theme")||"oled"}catch(e){document.documentElement.dataset.theme="oled"}</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1><span class="ps">~/hust $</span>xep-tkb</h1>
+  <div id="dataInfo" class="muted">Chưa nạp dữ liệu</div>
+  <button id="themeBtn" type="button" title="Đổi giao diện: OLED / Dark / Light">● OLED</button>
+  <button id="resetBtn" type="button" title="Xóa file TKB, các môn đã thêm và mọi cài đặt, đưa về mặc định">↺ Đặt lại</button>
+</header>
+
+<main class="layout">
+  <aside class="side">
+    <section class="card">
+      <h2>1. File thời khóa biểu</h2>
+      <label class="file" id="drop">
+        <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" hidden>
+        <span>Chọn hoặc kéo thả file TKB (.xlsx / .csv)</span>
+      </label>
+      <div id="dataWarn"></div>
+    </section>
+
+    <section class="card">
+      <h2>2. Môn học</h2>
+      <div class="row add">
+        <div class="sg"><input id="addCode" placeholder="Mã hoặc tên học phần, vd IT3190E" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="sugList" aria-autocomplete="list"><ul id="sugList" class="sglist" role="listbox" hidden></ul></div>
+        <button id="addBtn" type="button">Thêm</button>
+      </div>
+      <div id="addMsg" class="muted small"></div>
+      <div id="courses"></div>
+      <div id="credits" class="muted"></div>
+    </section>
+
+    <section class="card">
+      <h2>3. Buổi muốn nghỉ</h2>
+      <table class="off" id="offTable"></table>
+    </section>
+
+    <section class="card">
+      <h2>4. Cài đặt nâng cao</h2>
+      <div class="row"><label for="lim">Giới hạn số kết quả</label>
+        <select id="lim">
+          <option value="10">10</option>
+          <option value="1000000">1,000,000</option>
+          <option value="10000000">10,000,000 (khá chậm)</option>
+          <option value="20000000">Không giới hạn (chậm, tối đa 20 triệu)</option>
+        </select></div>
+      <label class="check"><input type="checkbox" id="optWeek"> Cho phép 2 môn xếp xen kẽ theo tuần (cùng giờ nhưng khác tuần học thì không tính là trùng)</label>
+      <label class="check"><input type="checkbox" id="optAdj"> Bỏ qua các kết quả có 2 lớp học liên tiếp nhau (không có giờ nghỉ giữa hai lớp)</label>
+    </section>
+
+    <section class="card">
+      <button id="runBtn" type="button" class="primary">Xếp thời khóa biểu</button>
+      <div class="muted small">Trang chỉ mang tính tham khảo — luôn đối chiếu lại lớp trên cổng đăng ký.</div>
+    </section>
+  </aside>
+
+  <section class="main">
+    <div id="status" class="status"></div>
+    <div id="progress" class="progress" hidden>
+      <div class="bar"><div id="barFill"></div></div>
+      <div id="progText" class="small"></div>
+      <button id="stopBtn" type="button">Kết thúc tìm kiếm</button>
+    </div>
+    <div id="results" hidden>
+      <div class="rhead">
+        <div id="total"></div>
+        <div class="rsort"><label for="sortSel">Sắp xếp kết quả theo</label>
+          <select id="sortSel">
+            <option value="random">Ngẫu nhiên</option>
+            <option value="mOff">Số buổi sáng được nghỉ</option>
+            <option value="aOff">Số buổi chiều được nghỉ</option>
+            <option value="hOff">Số buổi được nghỉ</option>
+            <option value="dOff">Số ngày được nghỉ</option>
+            <option value="mHrs">Số giờ học buổi sáng (nhiều → ít)</option>
+            <option value="aHrs">Số giờ học buổi chiều (nhiều → ít)</option>
+            <option value="mHrsAsc">Số giờ học buổi sáng (ít → nhiều)</option>
+            <option value="aHrsAsc">Số giờ học buổi chiều (ít → nhiều)</option>
+          </select></div>
+      </div>
+      <div class="pager">
+        <button id="pFirst" type="button">Trang đầu</button>
+        <button id="pPrev" type="button">‹ Kết quả trước</button>
+        <span id="pInfo"></span>
+        <button id="pNext" type="button">Kết quả sau ›</button>
+      </div>
+      <div id="viewer" class="viewer"></div>
+    </div>
+  </section>
+</main>
+
+<script src="vendor/xlsx.mini.min.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
