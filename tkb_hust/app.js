@@ -286,17 +286,17 @@
       rank,
       classIds: o.ids.slice(),
       classes: o.classes.map(k => ({ id: k.id, type: k.type, linkedTo: k.kem && k.kem !== k.id ? k.kem : null })),
-      schedule: o.sessions.map(x => ({ classId: x.classId, day: x.day, start: T.fmtTime(x.s), end: T.fmtTime(x.e), weeks: [...new Set(x.weeks)].sort((a, b) => a - b), room: x.room || '' }))
+      schedule: o.sessions.map(x => ({ classId: x.classId, day: x.day, start: T.fmtTime(x.s), end: T.fmtTime(x.e), periods: null, weeks: [...new Set(x.weeks)].sort((a, b) => a - b), room: x.room || '' }))
     });
     const courses = picks.map(p => {
       const c = cm.get(p.hp);
       return { hp: p.hp, name: c ? c.name : '', credits: c ? c.credits : 0, kind: p.kind === 'tn' ? 'tn' : 'main', choices: [p.opt].concat(p.opt.alts).map((o, i) => choice(o, i + 1)) };
     });
     return {
-      format: 'hust-tkb-plan', version: 1,
+      format: 'tkb-plan', version: 2, school: 'HUST',
       createdAt: new Date().toISOString(),
       source: S.data.title || S.data.source || '',
-      about: 'courses[].choices xếp theo ưu tiên: rank 1 là lớp trong phương án đã chọn, các rank sau có cùng lịch học và có thể thay thế. day: 2..7 = Thứ 2..Thứ 7, 8 = Chủ nhật. Giờ dạng HH:MM, weeks là các tuần học.',
+      about: 'courses[].choices xếp theo ưu tiên: rank 1 là lớp trong phương án đã chọn, các rank sau có cùng lịch học và có thể thay thế. day: 2..7 = Thứ 2..Thứ 7, 8 = Chủ nhật. Giờ dạng HH:MM (null nếu chưa biết giờ của tiết; khi đó dùng periods), weeks là các tuần học, null nếu file nguồn không ghi.',
       classIds: courses.flatMap(c => c.choices[0].classIds),
       courses
     };
@@ -312,7 +312,7 @@
   }
   function planFileName() {
     const d = new Date(), p = n => String(n).padStart(2, '0');
-    return `ke-hoach-dang-ky_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+    return `tkb-plan_HUST_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
   }
   async function copyText(t) {
     try { await navigator.clipboard.writeText(t); } catch (e) { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); } catch (e2) { /* bỏ qua */ } a.remove(); }

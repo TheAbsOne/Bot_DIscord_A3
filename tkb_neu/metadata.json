@@ -1,0 +1,6 @@
+{
+  "name": "NEU Timetable Planner — Xếp Lịch Học Trực Quan",
+  "description": "Công cụ lập thời khóa biểu đại học tương tác lấy cảm hứng từ cổng thông tin sinh viên NEU, hỗ trợ phát hiện trùng lịch, kéo thả và chia sẻ lịch học.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
