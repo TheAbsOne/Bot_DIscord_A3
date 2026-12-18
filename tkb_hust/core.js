@@ -92,8 +92,12 @@
     if (n === 'lt' || n === 'ly_thuyet') return 'LT';
     if (n === 'bt' || n === 'bai_tap') return 'BT';
     if (n === 'tn' || n === 'thi_nghiem') return 'TN';
+    if (n === 'th' || n === 'thuc_hanh') return 'TH';
+    if (n === 'tt' || n === 'thuc_tap') return 'TT';
     return 'KHAC';
   }
+  // lớp có thể đi kèm một lớp LT (KHAC: dữ liệu lưu từ bản cũ chưa tách riêng TH/TT)
+  const isPart = t => t === 'BT' || t === 'TH' || t === 'TT' || t === 'KHAC';
 
   /* ---------- nạp dữ liệu -> dataset ---------- */
   function loadRows(rows, meta) {
@@ -162,8 +166,8 @@
     if (data._index) return data._index;
     const byHp = new Map(), byId = new Map(), attach = new Map();
     data.classes.forEach(c => { byId.set(c.id, c); if (!byHp.has(c.hp)) byHp.set(c.hp, []); byHp.get(c.hp).push(c); });
-    data.classes.forEach(c => {                       // BT đi kèm LT: Mã_lớp_kèm của BT trỏ tới mã lớp LT
-      if (c.type === 'BT' && c.kem && c.kem !== c.id) {
+    data.classes.forEach(c => {                       // BT/TH đi kèm LT: Mã_lớp_kèm của BT/TH trỏ tới mã lớp LT
+      if (isPart(c.type) && c.kem && c.kem !== c.id) {
         const p = byId.get(c.kem);
         if (p && p.type === 'LT') { if (!attach.has(p.id)) attach.set(p.id, []); attach.get(p.id).push(c); }
       }
@@ -197,11 +201,16 @@
 
   /* ---------- chia nhóm lựa chọn cho từng môn ---------- */
   let UID = 0;
+  // Mã lớp phải chọn trên cổng đăng ký: LT và BT tách riêng thì chỉ cần mã BT (lớp LT tự đi theo); các trường hợp khác lấy đủ mã
+  function registerIds(members) {
+    const hasBT = members.some(c => c.type === 'BT');
+    return members.filter(c => !(hasBT && c.type === 'LT')).map(c => c.id);
+  }
   function makeOption(members) {
     const sessions = [];
     members.forEach(c => c.sessions.forEach(s => sessions.push({ day: s.day, s: s.s, e: s.e, wlo: s.wlo, whi: s.whi, weeks: s.weeks, room: s.room, classId: c.id, type: c.type, hp: c.hp })));
     const sig = sessions.map(s => s.day + '|' + s.s + '|' + s.e + '|' + s.weeks.join(',')).sort().join(';');
-    return { uid: ++UID, key: members.map(c => c.id).join('+'), hp: members[0].hp, classes: members, ids: members.map(c => c.id), sessions, sig, alts: [] };
+    return { uid: ++UID, key: members.map(c => c.id).join('+'), hp: members[0].hp, classes: members, ids: members.map(c => c.id), regIds: registerIds(members), sessions, sig, alts: [] };
   }
   function dedupe(rawMembers, stat) {
     const bySig = new Map(), out = [];
@@ -227,16 +236,27 @@
       if (skip[hp]) return;
       if (!all.length) { notes.push({ t: 'missing', hp }); return; }
       const sched = all.filter(c => c.sessions.length);
-      const mainCls = sched.filter(c => ['LT+BT', 'LT', 'BT'].includes(c.type));
+      const mainCls = sched.filter(c => c.type !== 'TN');
       const tnCls = sched.filter(c => c.type === 'TN');
       if (!mainCls.length && !tnCls.length) { notes.push({ t: 'noSchedule', hp }); return; }
       if (pc.tn && !tnCls.length) notes.push({ t: 'tnNoClass', hp });
 
+      // nhóm TN đứng trước nhóm LT/BT: cổng đăng ký yêu cầu chọn mã lớp TN trước
+      if (tnCls.length) {
+        const raw = tnCls.filter(c => !disabled[c.id]).map(c => [c]);
+        let options = dedupe(raw, { self: 0 });
+        const before = options.length;
+        options = options.filter(o => !o.sessions.some(s => offHit(s, off)));
+        if (!raw.length) notes.push({ t: 'allUnchecked', hp, kind: 'tn' });
+        else if (before && !options.length) notes.push({ t: 'offConflict', hp, kind: 'tn' });
+        groups.push({ hp, kind: 'tn', options });
+        pc.tnOptions = options.length;
+      }
       if (mainCls.length) {
         const raw = [];
         mainCls.forEach(c => {
-          if (c.type === 'BT' && c.kem && c.kem !== c.id) {
-            const p = (attach.get(c.kem) || []).includes(c);       // BT này đi kèm một lớp LT -> xử lý ở nhánh LT
+          if (isPart(c.type) && c.kem && c.kem !== c.id) {
+            const p = (attach.get(c.kem) || []).includes(c);       // BT/TH này đi kèm một lớp LT -> xử lý ở nhánh LT
             if (p) return;
           }
           if (disabled[c.id]) return;
@@ -255,16 +275,6 @@
         else if (!before && stat.self) notes.push({ t: 'selfConflict', hp });
         groups.push({ hp, kind: 'main', options });
         pc.options = options.length;
-      }
-      if (tnCls.length) {
-        const raw = tnCls.filter(c => !disabled[c.id]).map(c => [c]);
-        let options = dedupe(raw, { self: 0 });
-        const before = options.length;
-        options = options.filter(o => !o.sessions.some(s => offHit(s, off)));
-        if (!raw.length) notes.push({ t: 'allUnchecked', hp, kind: 'tn' });
-        else if (before && !options.length) notes.push({ t: 'offConflict', hp, kind: 'tn' });
-        groups.push({ hp, kind: 'tn', options });
-        pc.tnOptions = options.length;
       }
     });
     return { groups, notes, perCourse };
@@ -310,7 +320,7 @@
     const touch = !!st.adjacent, ignoreWeeks = st.interleave === false;
     const limit = Math.min(st.limit || 1e6, MAX_RESULTS);
     const G = groups.length;
-    const R = { groups, done: false, limitHit: false, count: 0, nodes: 0, error: null, order: new Uint32Array(0), pruned: 0 };
+    const R = { groups, done: false, limitHit: false, count: 0, error: null, order: new Uint32Array(0) };
     const finishEmpty = () => { R.done = true; R.step = () => { }; R.get = () => []; R.progress = () => 100; R.stop = () => { }; R.finalize = () => { }; R.sortJob = null; return R; };
     if (!G || groups.some(g => !g.options.length)) return finishEmpty();
 
@@ -336,7 +346,7 @@
           if (h === g) continue;
           let ok = false;
           for (let j = gStart[h]; j < gEnd[h]; j++) if (alive[j] && !conf[i * N + j]) { ok = true; break; }
-          if (!ok) { alive[i] = 0; R.pruned++; changed = true; break; }
+          if (!ok) { alive[i] = 0; changed = true; break; }
         }
       }
     }
@@ -365,7 +375,6 @@
     };
     const pos = new Int32Array(G), chosen = new Int32Array(G);
     let m = 0;
-    R.total = total; R.sizes = size;
 
     R.step = function (budget) {
       if (R.done) return;
@@ -388,7 +397,6 @@
           pos[m]++;
         } else { m++; pos[m] = 0; }
       }
-      R.nodes += nodes;
     };
     R.stop = () => { R.done = true; };
     R.progress = () => {
@@ -402,7 +410,13 @@
       for (let d = 0; d < G; d++) { const g = gOrder[d]; out[g] = { group: g, hp: groups[g].hp, kind: groups[g].kind, opt: opts[depthIds[d][ch[off + d]]] }; }
       return out;
     };
-    R.metrics = i => metricsOf(R.get(i).map(x => x.opt));
+    // dùng khi sắp xếp (tới 1 triệu lần): đọc thẳng các lựa chọn, không tạo object trung gian như R.get
+    const mBuf = new Array(G);
+    R.metrics = function (i) {
+      const ch = chunks[i >>> 15], off = (i & (CH - 1)) * G;
+      for (let d = 0; d < G; d++) mBuf[d] = opts[depthIds[d][ch[off + d]]];
+      return metricsOf(mBuf);
+    };
     // thứ tự hiển thị: mặc định xáo ngẫu nhiên
     R.finalize = function () {
       const n = R.count; R.order = new Uint32Array(n);
@@ -427,6 +441,54 @@
     return R;
   }
 
+  /* ---------- đọc lại file kế hoạch đã xuất (format "hust-tkb-plan") ----------
+     Lớp có trong file TKB đang nạp thì lấy theo file TKB (thông tin mới nhất); không có thì dựng lại từ lịch lưu trong kế hoạch.
+     Trả về { picks:[{hp,kind,opt}], info: Map hp->{hp,name,credits}, missing:[mã lớp], changed:[mã lớp], createdAt, source } */
+  const hmToMin = t => { const m = String(t || '').match(/^(\d{1,2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : NaN; };
+  const schedSig = ss => ss.map(s => s.day + '|' + s.s + '|' + s.e + '|' + s.weeks.join(',')).sort().join(';');
+  function readPlan(data, p) {
+    if (typeof p === 'string') {
+      try { p = JSON.parse(p.replace(/^﻿/, '')); } catch (e) { throw new Error('Nội dung không phải JSON hợp lệ.'); }
+    }
+    if (!p || p.format !== 'hust-tkb-plan' || !Array.isArray(p.courses)) throw new Error('Không phải file kế hoạch của app (thiếu format "hust-tkb-plan").');
+    const byId = data ? indexData(data).byId : new Map();
+    const picks = [], info = new Map(), missing = new Set(), changed = new Set();
+    p.courses.forEach(pc => {
+      const hp = clean(pc && pc.hp).toUpperCase();
+      if (!hp || !Array.isArray(pc.choices)) return;
+      if (!info.has(hp)) info.set(hp, { hp, name: clean(pc.name), credits: +pc.credits || 0 });
+      const opts = pc.choices.slice().sort((a, b) => (a.rank || 0) - (b.rank || 0)).map(ch => {
+        const members = (ch.classIds || []).map(v => {
+          const id = String(v), sessions = [];
+          (ch.schedule || []).forEach(x => {
+            if (String(x.classId) !== id) return;
+            const day = +x.day, s = hmToMin(x.start), e = hmToMin(x.end);
+            if (!(day >= 2 && day <= 8 && e > s)) return;
+            const weeks = [...new Set((x.weeks || []).map(Number).filter(w => w >= 1 && w <= 56))].sort((a, b) => a - b);
+            const [wlo, whi] = weekMask(weeks);
+            sessions.push({ key: day + '|' + s + '|' + e + '|' + weeks.join(','), day, s, e, weeks, wlo, whi, room: clean(x.room) });
+          });
+          const known = byId.get(id);
+          if (known) { if (sessions.length && schedSig(known.sessions) !== schedSig(sessions)) changed.add(id); return known; }
+          missing.add(id);
+          const meta = (ch.classes || []).find(k => String(k.id) === id) || {};
+          return { id, hp, name: clean(pc.name), credits: +pc.credits || 0, note: clean(meta.note), khoa: '', program: clean(meta.program),
+            type: meta.type || 'KHAC', kem: clean(meta.linkedTo), tn: false, sessions };
+        });
+        return members.length ? makeOption(members) : null;
+      }).filter(Boolean);
+      if (!opts.length) return;
+      const opt = opts[0]; opt.alts = opts.slice(1);
+      picks.push({ group: picks.length, hp, kind: pc.kind === 'tn' ? 'tn' : 'main', opt });
+    });
+    if (!picks.length) throw new Error('File kế hoạch không có môn nào.');
+    // cùng thứ tự với khi xếp: theo môn, trong mỗi môn TN đứng trước (kế hoạch xuất từ bản cũ để TN sau)
+    const order = [...info.keys()];
+    picks.sort((a, b) => order.indexOf(a.hp) - order.indexOf(b.hp) || (a.kind === 'tn' ? 0 : 1) - (b.kind === 'tn' ? 0 : 1));
+    picks.forEach((x, i) => { x.group = i; });
+    return { picks, info, missing: [...missing], changed: [...changed], createdAt: clean(p.createdAt), source: clean(p.source) };
+  }
+
   // Khi không có cách xếp: tìm các cặp môn chỉ còn đúng 1 lựa chọn mà vẫn trùng nhau
   function diagnose(groups, st) {
     st = st || {};
@@ -437,7 +499,7 @@
   }
 
   return {
-    norm, clean, decodeBytes, parseCSV, parseWeeks, parseTime, fmtTime, dayName, loadRows, indexData, plan, createSearch, diagnose,
+    norm, clean, decodeBytes, parseCSV, parseWeeks, parseTime, fmtTime, dayName, loadRows, indexData, plan, createSearch, diagnose, readPlan,
     sessionsConflict, optionsConflict, metricsOf, SORT_KEYS
   };
 });

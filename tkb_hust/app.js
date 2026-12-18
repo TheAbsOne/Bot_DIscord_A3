@@ -8,7 +8,7 @@
 
   const S = {
     data: null, courses: [], skip: {}, disabled: {}, off: {},
-    limit: 1000000, interleave: true, adjacent: false, sort: 'random',
+    limit: 1000000, interleave: true, adjacent: false,
     search: null, cur: 0, week: null, token: 0
   };
 
@@ -26,6 +26,8 @@
   }
   function resetResults() {
     S.token++; if (S.search) S.search.stop(); S.search = null; S.cur = 0; S.week = null;
+    // mở lại các nút bị khóa khi đang tìm / đang sắp xếp (nếu bị ngắt giữa chừng thì finish() không chạy)
+    $('#runBtn').disabled = false; $('#sortSel').disabled = false; $('#barFill').style.width = '0';
     $('#progress').hidden = true; $('#results').hidden = true; setStatus('');
   }
 
@@ -55,7 +57,14 @@
   }
 
   /* ---------- môn học ---------- */
-  const courseMap = () => new Map((S.data ? S.data.courses : []).map(c => [c.hp, c]));
+  // Map mã HP -> môn, dựng lại chỉ khi đổi file TKB (trước đây dựng lại mỗi lần vẽ, ~vài nghìn môn)
+  let cmFor = undefined, cmMap = new Map();
+  const courseMap = () => {
+    if (cmFor !== S.data) { cmFor = S.data; cmMap = new Map((S.data ? S.data.courses : []).map(c => [c.hp, c])); }
+    return cmMap;
+  };
+  // thông tin môn: ưu tiên file TKB, không có thì lấy từ kế hoạch đang xem
+  const courseInfo = hp => courseMap().get(hp) || (S.search && S.search.info && S.search.info.get(hp)) || null;
   /* gợi ý mã học phần: tự làm, chỉ hiện tối đa SUG_MAX môn khớp nhất (thay cho <datalist> của trình duyệt, vốn khựng khi có >1000 mục) */
   const SUG_MAX = 8;
   let sugIdx = [], sugItems = [], sugActive = -1;
@@ -107,7 +116,17 @@
     for (let i = 0; i < w.length;) { let j = i; while (j + 1 < w.length && w[j + 1] === w[j] + 1) j++; out.push(j > i ? w[i] + '-' + w[j] : '' + w[i]); i = j + 1; }
     return out.join(',');
   }
-  const TYPE_ORDER = { 'LT+BT': 0, LT: 1, BT: 2, TN: 3, KHAC: 4 };
+  const TYPE_ORDER = { TN: 0, 'LT+BT': 1, LT: 2, BT: 3, TH: 4, TT: 5, KHAC: 6 };
+  // thứ tự hiện lớp: TN trước, rồi LT+BT, rồi từng lớp LT với các lớp BT/TH của nó ngay bên dưới -> [{ k, sub }]
+  function classTree(all, attach) {
+    const child = new Set(), out = [], byId = (a, b) => +a.id - +b.id;
+    all.forEach(k => (attach.get(k.id) || []).forEach(b => { if (b.hp === k.hp) child.add(b); }));
+    all.filter(k => !child.has(k)).sort((a, b) => (TYPE_ORDER[a.type] - TYPE_ORDER[b.type]) || byId(a, b)).forEach(k => {
+      out.push({ k, sub: false });
+      (attach.get(k.id) || []).filter(b => child.has(b)).sort(byId).forEach(b => out.push({ k: b, sub: true }));
+    });
+    return out;
+  }
   function renderCourses() {
     const box = $('#courses');
     if (!S.data) { box.innerHTML = ''; $('#credits').textContent = ''; return; }
@@ -126,10 +145,9 @@
         badge = none ? '<span class="badge err">chưa có lịch học</span>' : `<span class="badge${n || t ? '' : ' err'}">${n} lịch${t ? ' + ' + t + ' TN' : ''}</span>`;
         if (pc.tn && !t && !none) badge += ' <span class="badge warn" title="Môn có thí nghiệm; lịch TN chưa có trong file">TN</span>';
       }
-      const classes = all.slice().sort((a, b) => (TYPE_ORDER[a.type] - TYPE_ORDER[b.type]) || (+a.id - +b.id));
-      const rows = classes.map(k => {
+      const rows = classTree(all, idx.attach).map(({ k, sub }) => {
         const has = k.sessions.length > 0;
-        return `<div class="cls${has ? '' : ' dim'}"><label><input type="checkbox" data-cls="${esc(k.id)}"${(!S.disabled[k.id] && has) ? ' checked' : ''}${has ? '' : ' disabled'}>
+        return `<div class="cls${sub ? ' sub' : ''}${has ? '' : ' dim'}"><label><input type="checkbox" data-cls="${esc(k.id)}"${(!S.disabled[k.id] && has) ? ' checked' : ''}${has ? '' : ' disabled'}>
           <span><b>${esc(k.id)}</b> <span class="badge">${esc(k.type === 'KHAC' ? 'khác' : k.type)}</span>
           ${has ? esc(sessionText(k.sessions)) : '<i>chưa có lịch</i>'}
           <span class="muted small">${has ? ' · tuần ' + esc(weeksText(k.sessions.flatMap(s => s.weeks))) : ''}${k.note ? ' · ' + esc(k.note) : ''}${k.program ? ' · ' + esc(k.program) : ''}${k.kem && k.kem !== k.id ? ' · kèm ' + esc(k.kem) : ''}</span></span></label></div>`;
@@ -175,11 +193,11 @@
     const list = t => by(t).map(n => nm(n.hp)).join(', ');
     let h = '';
     if (by('missing').length) h += `<div class="notice err">Không có học phần trong file: ${list('missing')}.</div>`;
-    if (by('noSchedule').length) h += `<div class="notice">Môn ${list('noSchedule')} không có lớp LT/BT/TN nào có lịch cụ thể nên bị bỏ qua.</div>`;
-    if (by('tnNoClass').length) h += `<div class="notice">Môn ${list('tnNoClass')} có yêu cầu thí nghiệm nhưng file chưa có lớp TN. Lịch TN thường được cập nhật muộn hơn.</div>`;
+    if (by('noSchedule').length) h += `<div class="notice">Môn ${list('noSchedule')} không có lớp nào có lịch cụ thể nên bị bỏ qua.</div>`;
+    if (by('tnNoClass').length) h += `<div class="notice">Môn ${list('tnNoClass')} có yêu cầu thí nghiệm nhưng file chưa có lớp TN. Lịch TN thường được cập nhật muộn hơn. Khi đăng ký, cổng yêu cầu chọn mã lớp TN trước rồi mới tới mã LT+BT/BT.</div>`;
     by('allUnchecked').forEach(n => { h += `<div class="notice err">Không có cách chọn lớp ${n.kind === 'tn' ? 'TN' : 'LT/BT'} của môn ${nm(n.hp)} do tất cả các lớp đã bị bỏ chọn.</div>`; });
     by('offConflict').forEach(n => { h += `<div class="notice err">Tất cả các lớp ${n.kind === 'tn' ? 'TN' : 'LT/BT'} được chọn của môn ${nm(n.hp)} đều trùng vào các buổi nghỉ.</div>`; });
-    if (by('selfConflict').length) h += `<div class="notice err">Môn ${list('selfConflict')}: lớp LT và BT đi kèm trùng lịch nhau nên không chọn được.</div>`;
+    if (by('selfConflict').length) h += `<div class="notice err">Môn ${list('selfConflict')}: lớp LT và BT/TH đi kèm trùng lịch nhau nên không chọn được.</div>`;
     return h;
   }
 
@@ -196,7 +214,7 @@
     setStatus(notes);
     $('#runBtn').disabled = true;
     const s = S.search = T.createSearch(pl.groups, { limit: S.limit, interleave: S.interleave, adjacent: S.adjacent });
-    s.plan = pl; s.notesHtml = notes;
+    s.notesHtml = notes;
     if (s.error) { setStatus(notes + `<div class="notice err">${esc(s.error)}</div>`); $('#runBtn').disabled = false; return; }
     $('#progress').hidden = false;
     const tick = () => {
@@ -225,12 +243,11 @@
       setStatus(msg); $('#results').hidden = true; return;
     }
     setStatus(msg);
-    S.cur = 0; S.week = null; S.sort = 'random'; $('#sortSel').value = 'random';
+    S.cur = 0; S.week = null; $('#sortSel').value = 'random';
     $('#results').hidden = false; renderResult();
   }
   function applySort(crit) {
     const s = S.search; if (!s || !s.count) return;
-    S.sort = crit;
     if (crit === 'random') { s.finalize(); S.cur = 0; S.week = null; renderResult(); return; }
     const my = S.token, job = s.sortJob(crit);
     $('#sortSel').disabled = true;
@@ -250,10 +267,12 @@
     const s = S.search; if (!s || !s.count) return;
     const n = s.count;
     S.cur = Math.max(0, Math.min(n - 1, S.cur));
-    $('#total').innerHTML = `Tổng số cách chọn môn học: <b>${n.toLocaleString('vi-VN')}</b>${s.limitHit ? ' <span class="badge warn">đạt giới hạn</span>' : ''}`;
+    $('#total').innerHTML = s.imported ? `Kế hoạch đã nhập: <b>${esc(s.imported)}</b>`
+      : `Tổng số cách chọn môn học: <b>${n.toLocaleString('vi-VN')}</b>${s.limitHit ? ' <span class="badge warn">đạt giới hạn</span>' : ''}`;
+    $('#sortSel').disabled = !!s.imported;
     $('#pInfo').textContent = `Kết quả ${(S.cur + 1).toLocaleString('vi-VN')} / ${n.toLocaleString('vi-VN')}`;
     $('#pFirst').disabled = $('#pPrev').disabled = S.cur === 0; $('#pNext').disabled = S.cur >= n - 1;
-    const picks = s.get(s.order[S.cur]), cm = courseMap();
+    const picks = s.get(s.order[S.cur]);
     const m = T.metricsOf(picks.map(p => p.opt));
     const all = picks.flatMap(p => p.opt.sessions), count = new Map();
     all.forEach(x => x.weeks.forEach(w => count.set(w, (count.get(w) || 0) + 1)));
@@ -267,37 +286,53 @@
     grid += `<div class="tl" style="height:${H}px">${tl}</div>`;
     days.forEach(d => {
       grid += `<div class="dc" style="height:${H}px">` + sess.filter(x => x.day === d).map(x => {
-        const c = cm.get(x.hp);
+        const c = courseInfo(x.hp);
         return `<div class="blk" style="top:${(x.s - start) * PPM}px;height:${(x.e - x.s) * PPM - 1}px;--h:${hue(x.hp)}" title="${esc(x.hp + ' ' + (c ? c.name : '') + ' · lớp ' + x.classId + ' · ' + T.fmtTime(x.s) + '–' + T.fmtTime(x.e))}"><b>${esc(x.hp)}</b> ${esc(x.type === 'KHAC' ? '' : x.type)}<br>${esc(x.classId)}${x.room ? ' · ' + esc(x.room) : ''}<br>${T.fmtTime(x.s)}–${T.fmtTime(x.e)}</div>`;
       }).join('') + '</div>';
     });
     grid += '</div>';
     const hrs = v => (v / 60).toFixed(1).replace('.0', '') + 'h';
     const chips = `<div class="chips"><span class="chip">${m.daysOff} ngày nghỉ (T2–CN)</span><span class="chip">${m.halfOff} buổi nghỉ</span><span class="chip">học sáng ${hrs(m.morningMin)}</span><span class="chip">học chiều ${hrs(m.afternoonMin)}</span></div>`;
-    const list = picks.map(p => `<div class="pick"><b>${esc(p.hp)}${p.kind === 'tn' ? ' (TN)' : ''}</b><span>${esc(p.opt.ids.join(' + '))} <span class="muted">${esc(sessionText(p.opt.sessions))}${p.opt.alts.length ? ' · cùng lịch: ' + esc(p.opt.alts.map(a => a.ids.join('+')).join(', ')) : ''}</span></span></div>`).join('');
-    $('#viewer').innerHTML = `<div class="vtools"><label>Xem tuần <select id="weekSel">${weeks.map(w => `<option value="${w}"${w === wk ? ' selected' : ''}>${w} (${count.get(w)} buổi)</option>`).join('')}</select></label><span class="sp"></span><button id="copyBtn" type="button">Sao chép danh sách lớp</button><button id="expBtn" type="button" title="Tải file kế hoạch đăng ký cho tool đăng ký lớp">Xuất kế hoạch (.json)</button><button id="expCopyBtn" type="button" title="Sao chép nội dung kế hoạch để dán vào tool đăng ký lớp">Sao chép JSON</button></div>${chips}${grid}<div class="small muted">Chỉ hiện các buổi diễn ra trong tuần đã chọn.</div><div style="margin-top:8px">${list}</div>`;
-    $('#viewer').dataset.codes = picks.map(p => `${p.hp}${p.kind === 'tn' ? ' (TN)' : ''}: ${p.opt.ids.join(' + ')}`).join('\n');
+    // mỗi môn: dòng tiêu đề (mã + tên môn + số TC), rồi từng lớp kèm thông tin lớp (cột Ghi_chú, Mã_QL trong file TKB), lịch và phòng
+    const clsInfo = k => [k.note, k.program].filter(Boolean).join(' · ');
+    const list = picks.map(p => {
+      const c = courseInfo(p.hp);
+      const head = `<div class="ph"><b>${esc(p.hp)}${p.kind === 'tn' ? ' (TN)' : ''}</b><span class="pn">${esc(c ? c.name : '')}</span>${c && c.credits ? `<span class="muted">${esc(c.credits)} TC</span>` : ''}</div>`;
+      const rows = p.opt.classes.map(k => {
+        const ss = p.opt.sessions.filter(x => x.classId === k.id);
+        const rooms = [...new Set(ss.map(x => x.room).filter(Boolean))].join(', ');
+        const info = clsInfo(k), auto = !p.opt.regIds.includes(k.id);
+        return `<div class="pc"><span class="pid">${esc(k.id)}</span>${k.type !== 'KHAC' ? `<span class="badge">${esc(k.type)}</span>` : ''}${auto ? '<span class="badge">tự đi theo BT, không cần đăng ký</span>' : ''}${info ? `<span class="pinfo">${esc(info)}</span>` : ''}<span class="muted">${esc(sessionText(ss))}${rooms ? ' · ' + esc(rooms) : ''}</span></div>`;
+      }).join('');
+      const altText = a => { const n = [...new Set(a.classes.filter(k => a.regIds.includes(k.id)).map(k => k.note).filter(Boolean))].join(' / '); return a.regIds.join('+') + (n ? ` (${n})` : ''); };
+      const alts = p.opt.alts.length ? `<div class="pa muted small">Cùng lịch: ${esc(p.opt.alts.map(altText).join(', '))}</div>` : '';
+      return `<div class="pick">${head}${rows}${alts}</div>`;
+    }).join('');
+    const reg = `<div class="reg"><b>Mã cần đăng ký, theo thứ tự:</b><ol>${picks.map(p => `<li><span class="pid">${esc(p.opt.regIds.join(' + '))}</span> <span class="muted">${esc(p.hp)} · ${esc([...new Set(p.opt.classes.filter(k => p.opt.regIds.includes(k.id)).map(k => k.type === 'KHAC' ? 'khác' : k.type))].join(' + '))}</span></li>`).join('')}</ol></div>`;
+    $('#viewer').innerHTML = `<div class="vtools"><label>Xem tuần <select id="weekSel">${weeks.map(w => `<option value="${w}"${w === wk ? ' selected' : ''}>${w} (${count.get(w)} buổi)</option>`).join('')}</select></label><span class="sp"></span><button id="copyBtn" type="button">Sao chép danh sách lớp</button><button id="expBtn" type="button" title="Tải file kế hoạch đăng ký cho tool đăng ký lớp">Xuất kế hoạch (.json)</button><button id="expCopyBtn" type="button" title="Sao chép nội dung kế hoạch để dán vào tool đăng ký lớp">Sao chép JSON</button></div>${chips}${grid}<div class="small muted">Chỉ hiện các buổi diễn ra trong tuần đã chọn.</div>${reg}<div style="margin-top:8px">${list}</div>`;
+    $('#viewer').dataset.codes = picks.map(p => `${p.hp}${p.kind === 'tn' ? ' (TN)' : ''}: ${p.opt.regIds.join(' + ')}`).join('\n');
   }
   /* ---------- xuất kế hoạch đăng ký (JSON cho tool đăng ký lớp) ---------- */
   function buildPlan() {
     const s = S.search; if (!s || !s.count) return null;
-    const picks = s.get(s.order[S.cur]), cm = courseMap();
+    const picks = s.get(s.order[S.cur]);
     const choice = (o, rank) => ({
       rank,
+      registerIds: o.regIds.slice(),
       classIds: o.ids.slice(),
-      classes: o.classes.map(k => ({ id: k.id, type: k.type, linkedTo: k.kem && k.kem !== k.id ? k.kem : null })),
-      schedule: o.sessions.map(x => ({ classId: x.classId, day: x.day, start: T.fmtTime(x.s), end: T.fmtTime(x.e), periods: null, weeks: [...new Set(x.weeks)].sort((a, b) => a - b), room: x.room || '' }))
+      classes: o.classes.map(k => ({ id: k.id, type: k.type, linkedTo: k.kem && k.kem !== k.id ? k.kem : null, note: k.note || '', program: k.program || '' })),
+      schedule: o.sessions.map(x => ({ classId: x.classId, day: x.day, start: T.fmtTime(x.s), end: T.fmtTime(x.e), weeks: [...new Set(x.weeks)].sort((a, b) => a - b), room: x.room || '' }))
     });
     const courses = picks.map(p => {
-      const c = cm.get(p.hp);
+      const c = courseInfo(p.hp);
       return { hp: p.hp, name: c ? c.name : '', credits: c ? c.credits : 0, kind: p.kind === 'tn' ? 'tn' : 'main', choices: [p.opt].concat(p.opt.alts).map((o, i) => choice(o, i + 1)) };
     });
     return {
-      format: 'tkb-plan', version: 2, school: 'HUST',
+      format: 'hust-tkb-plan', version: 1,
       createdAt: new Date().toISOString(),
-      source: S.data.title || S.data.source || '',
-      about: 'courses[].choices xếp theo ưu tiên: rank 1 là lớp trong phương án đã chọn, các rank sau có cùng lịch học và có thể thay thế. day: 2..7 = Thứ 2..Thứ 7, 8 = Chủ nhật. Giờ dạng HH:MM (null nếu chưa biết giờ của tiết; khi đó dùng periods), weeks là các tuần học, null nếu file nguồn không ghi.',
-      classIds: courses.flatMap(c => c.choices[0].classIds),
+      source: S.data ? S.data.title || S.data.source || '' : s.source || '',
+      about: 'courses[].choices xếp theo ưu tiên: rank 1 là lớp trong phương án đã chọn, các rank sau có cùng lịch học và có thể thay thế. day: 2..7 = Thứ 2..Thứ 7, 8 = Chủ nhật. Giờ dạng HH:MM, weeks là các tuần học. classIds ở ngoài cùng là các mã cần đăng ký, theo đúng thứ tự (mã TN trước); môn có LT và BT tách riêng chỉ ghi mã BT. Trong mỗi choice: registerIds là mã cần đăng ký, classIds là mọi lớp sẽ học.',
+      classIds: courses.flatMap(c => c.choices[0].registerIds),
       courses
     };
   }
@@ -312,20 +347,60 @@
   }
   function planFileName() {
     const d = new Date(), p = n => String(n).padStart(2, '0');
-    return `tkb-plan_HUST_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+    return `ke-hoach-dang-ky_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
   }
   async function copyText(t) {
     try { await navigator.clipboard.writeText(t); } catch (e) { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); } catch (e2) { /* bỏ qua */ } a.remove(); }
+  }
+
+  /* ---------- nhập lại kế hoạch đã xuất (.json hoặc dán JSON) ---------- */
+  function importPlan(text, name) {
+    let r;
+    try { r = T.readPlan(S.data, text); }
+    catch (e) { setStatus(`<div class="notice err">Không mở được kế hoạch${name ? ' ' + esc(name) : ''}: ${esc(e.message)}</div>`); return false; }
+    resetResults();
+    const ids = list => list.map(esc).join(', ');
+    let msg = '';
+    if (S.data) {                                    // đặt danh sách môn theo kế hoạch để có thể bấm "Xếp" tìm lại phương án khác
+      const cm = courseMap(), hps = [...r.info.keys()].filter(h => cm.has(h));
+      if (hps.length) {                              // không môn nào có trong file TKB (khác kỳ) thì giữ nguyên danh sách cũ
+        S.courses = hps; hps.forEach(h => delete S.skip[h]);
+        save(); renderCourses();
+        msg += '<div class="notice">Danh sách môn đã được đặt theo kế hoạch. Bấm "Xếp thời khóa biểu" nếu muốn tìm các phương án khác.</div>';
+      }
+      if (r.missing.length) msg += `<div class="notice err">Lớp ${ids(r.missing)} không có trong file TKB đang nạp, đang hiển thị theo lịch lưu trong kế hoạch.</div>`;
+      if (r.changed.length) msg += `<div class="notice">Lịch của lớp ${ids(r.changed)} trong file TKB đã khác so với lúc xuất kế hoạch, đang hiển thị theo file TKB.</div>`;
+    } else msg += '<div class="notice">Chưa nạp file TKB nên lịch và thông tin lớp lấy theo nội dung lưu trong kế hoạch.</div>';
+    const picks = r.picks, when = r.createdAt && !isNaN(new Date(r.createdAt)) ? new Date(r.createdAt).toLocaleString('vi-VN') : '';
+    S.search = {                                     // một "kết quả tìm kiếm" chỉ có đúng phương án trong kế hoạch
+      imported: (name || 'JSON đã dán') + (when ? ' · xuất lúc ' + when : ''), info: r.info, source: r.source,
+      count: 1, done: true, order: new Uint32Array(1), get: () => picks, stop() { }, finalize() { }
+    };
+    setStatus(msg); $('#sortSel').value = 'random'; $('#results').hidden = false; renderResult();
+    return true;
+  }
+  async function pastePlan() {
+    let t = '';
+    try { t = await navigator.clipboard.readText(); } catch (e) { /* trình duyệt chặn đọc clipboard */ }
+    if (!/hust-tkb-plan/.test(t)) t = window.prompt('Dán nội dung JSON của kế hoạch vào đây:') || '';
+    if (t.trim()) importPlan(t, '');
+  }
+  async function openFile(file) {
+    if (/\.json$/i.test(file.name)) importPlan(await file.text(), file.name); else loadFile(file);
   }
 
   /* ---------- sự kiện ---------- */
   function bind() {
     const fi = $('#fileInput'), drop = $('#drop');
     drop.addEventListener('click', e => { if (e.target !== fi) fi.click(); });
-    fi.addEventListener('change', () => { if (fi.files[0]) loadFile(fi.files[0]); fi.value = ''; });
+    fi.addEventListener('change', () => { if (fi.files[0]) openFile(fi.files[0]); fi.value = ''; });
     ['dragover', 'dragenter'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
     ['dragleave', 'drop'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
-    document.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) loadFile(f); });
+    document.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) openFile(f); });   // .json = kế hoạch, còn lại = file TKB
+    const pi = $('#planInput');
+    $('#planBtn').addEventListener('click', () => pi.click());
+    pi.addEventListener('change', () => { if (pi.files[0]) openFile(pi.files[0]); pi.value = ''; });
+    $('#planPaste').addEventListener('click', pastePlan);
 
     $('#addBtn').addEventListener('click', () => addCourses($('#addCode').value));
     const ac = $('#addCode');
@@ -394,10 +469,10 @@
   /* ---------- đặt lại về mặc định (bấm 2 lần để xác nhận) ---------- */
   function resetAll() {
     resetResults();
-    Object.assign(S, { data: null, courses: [], skip: {}, disabled: {}, off: {}, limit: 1000000, interleave: true, adjacent: false, sort: 'random' });
+    Object.assign(S, { data: null, courses: [], skip: {}, disabled: {}, off: {}, limit: 1000000, interleave: true, adjacent: false });
     try { localStorage.removeItem(LS_STATE); localStorage.removeItem(LS_DATA); } catch (e) { /* bỏ qua */ }
     $('#addCode').value = ''; $('#addMsg').textContent = ''; hideSug();
-    $('#runBtn').disabled = false; $('#sortSel').disabled = false; $('#sortSel').value = 'random';
+    $('#sortSel').value = 'random';
     renderAll();
   }
   let resetTimer = 0;
@@ -410,5 +485,5 @@
 
   function renderAll() { renderData(); buildSuggest(); renderCourses(); renderOff(); renderSettings(); }
   restore(); bind(); renderAll(); applyTheme(document.documentElement.dataset.theme);
-  window.__TKB_APP = { S, loadFile, run, addCourses, finish, buildPlan, planJSON, findSug };   // để kiểm thử
+  window.__TKB_APP = { S, loadFile, run, addCourses, finish, buildPlan, planJSON, importPlan, findSug };   // để kiểm thử
 })();
