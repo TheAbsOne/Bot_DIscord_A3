@@ -15,19 +15,25 @@
   <button id="resetBtn" type="button" title="Xóa file TKB, các môn đã thêm và mọi cài đặt, đưa về mặc định">↺ Đặt lại</button>
 </header>
 
-<main class="layout">
+<nav class="tabs" role="tablist">
+  <button type="button" role="tab" data-tab="auto" aria-selected="true">Gợi ý lịch</button>
+  <button type="button" role="tab" data-tab="manual" aria-selected="false">Tự xếp lịch</button>
+</nav>
+
+<main class="layout" data-tab="auto">
   <aside class="side">
     <section class="card">
-      <h2>1. File thời khóa biểu</h2>
+      <h2>File thời khóa biểu</h2>
       <label class="file" id="drop">
         <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" hidden>
         <span>Chọn hoặc kéo thả file TKB (.xlsx / .csv)</span>
       </label>
+      <div id="fileStatus"></div>
       <div id="dataWarn"></div>
     </section>
 
     <section class="card">
-      <h2>2. Môn học</h2>
+      <h2>Môn học</h2>
       <div class="row add">
         <div class="sg"><input id="addCode" placeholder="Mã hoặc tên học phần, vd IT3190E" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="sugList" aria-autocomplete="list"><ul id="sugList" class="sglist" role="listbox" hidden></ul></div>
         <button id="addBtn" type="button">Thêm</button>
@@ -38,13 +44,25 @@
     </section>
 
     <section class="card">
-      <h2>3. Buổi muốn nghỉ</h2>
+      <h2>Giờ bận (không xếp lịch học)</h2>
+      <form id="busyForm" autocomplete="off">
+        <div id="busyDays" class="bdays" role="group" aria-label="Chọn thứ"></div>
+        <div class="row brow"><input id="busyFrom" placeholder="từ 6h45" aria-label="Từ giờ"><span class="muted">đến</span><input id="busyTo" placeholder="10h" aria-label="Đến giờ"></div>
+        <div class="row brow"><input id="busyLabel" maxlength="40" placeholder="Ghi chú (không bắt buộc)" aria-label="Ghi chú"><button type="submit">Thêm</button></div>
+      </form>
+      <div id="busyMsg" class="small errt" role="alert"></div>
+      <ul id="busyList" class="blist"></ul>
+      <div class="muted small">Hoặc kéo chuột ngay trên lịch. Áp dụng cho mọi tuần, ở cả hai tab.</div>
+    </section>
+
+    <section class="card only-auto">
+      <h2>Buổi muốn nghỉ</h2>
       <table class="off" id="offTable"></table>
     </section>
 
     <section class="card">
-      <h2>4. Cài đặt nâng cao</h2>
-      <div class="row"><label for="lim">Giới hạn số kết quả</label>
+      <h2>Cài đặt nâng cao</h2>
+      <div class="row only-auto"><label for="lim">Giới hạn số kết quả</label>
         <select id="lim">
           <option value="10">10</option>
           <option value="1000000">1,000,000</option>
@@ -52,10 +70,10 @@
           <option value="20000000">Không giới hạn (chậm, tối đa 20 triệu)</option>
         </select></div>
       <label class="check"><input type="checkbox" id="optWeek"> Cho phép 2 môn xếp xen kẽ theo tuần (cùng giờ nhưng khác tuần học thì không tính là trùng)</label>
-      <label class="check"><input type="checkbox" id="optAdj"> Bỏ qua các kết quả có 2 lớp học liên tiếp nhau (không có giờ nghỉ giữa hai lớp)</label>
+      <label class="check only-auto"><input type="checkbox" id="optAdj"> Bỏ qua các kết quả có 2 lớp học liên tiếp nhau (không có giờ nghỉ giữa hai lớp)</label>
     </section>
 
-    <section class="card">
+    <section class="card only-auto">
       <button id="runBtn" type="button" class="primary">Xếp thời khóa biểu</button>
       <div class="row plan">
         <button id="planBtn" type="button" title="Mở lại file kế hoạch đã xuất (ke-hoach-dang-ky_*.json) để xem lại thời khóa biểu">Mở kế hoạch (.json)</button>
@@ -66,13 +84,14 @@
     </section>
   </aside>
 
-  <section class="main">
+  <section class="main only-auto">
     <div id="status" class="status"></div>
     <div id="progress" class="progress" hidden>
       <div class="bar"><div id="barFill"></div></div>
       <div id="progText" class="small"></div>
       <button id="stopBtn" type="button">Kết thúc tìm kiếm</button>
     </div>
+    <div id="preview" class="viewer"></div>
     <div id="results" hidden>
       <div class="rhead">
         <div id="total"></div>
@@ -97,6 +116,16 @@
       </div>
       <div id="viewer" class="viewer"></div>
     </div>
+  </section>
+
+  <section class="main only-manual" id="tabManual">
+    <div id="mStatus" class="status" role="status"></div>
+    <div id="mCourses" class="mcs"></div>
+    <div class="mwrap">
+      <div id="mGrid" class="viewer"></div>
+      <div id="mPick" class="card mpick" hidden></div>
+    </div>
+    <div id="mSum" class="viewer" hidden></div>
   </section>
 </main>
 

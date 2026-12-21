@@ -15,21 +15,20 @@
 
   /* ---------- ánh xạ cột ---------- */
   const HEADER_NAMES = {
-    ma_lop: 'ma_lop', ma_lop_kem: 'ma_lop_kem', ma_hp: 'ma_hp', ten_hp: 'ten_hp', ten_en: 'ten_hp_tieng_anh',
+    ma_lop: 'ma_lop', ma_lop_kem: 'ma_lop_kem', ma_hp: 'ma_hp', ten_hp: 'ten_hp',
     khoi_luong: 'khoi_luong', ghi_chu: 'ghi_chu', thu: 'thu', thoi_gian: 'thoi_gian', bd: 'bd', kt: 'kt', kip: 'kip',
-    tuan: 'tuan', phong: 'phong', can_tn: 'can_tn', loai_lop: 'loai_lop', ma_ql: 'ma_ql', khoa: 'khoa'
+    tuan: 'tuan', phong: 'phong', can_tn: 'can_tn', loai_lop: 'loai_lop', ma_ql: 'ma_ql'
   };
   // File CSV bị mất dấu tiếng Việt ở dòng tiêu đề nên dùng vị trí cột cố định
   const CSV_POS = {
-    ma_lop: 2, ma_lop_kem: 3, ma_hp: 4, ten_hp: 5, ten_en: 6, khoi_luong: 7, ghi_chu: 8, thu: 10, thoi_gian: 11,
+    ma_lop: 2, ma_lop_kem: 3, ma_hp: 4, ten_hp: 5, khoi_luong: 7, ghi_chu: 8, thu: 10, thoi_gian: 11,
     bd: 12, kt: 13, kip: 14, tuan: 15, phong: 16, can_tn: 17, loai_lop: 21, ma_ql: 23
   };
 
   /* ---------- đọc CSV / giải mã ---------- */
   function decodeBytes(buf) {
-    const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-    try { return { text: new TextDecoder('utf-8', { fatal: true }).decode(u8), encoding: 'utf-8' }; }
-    catch (e) { return { text: new TextDecoder('windows-1258').decode(u8), encoding: 'windows-1258' }; }
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+    catch (e) { return new TextDecoder('windows-1258').decode(buf); }
   }
   function parseCSV(text) {
     if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
@@ -60,6 +59,12 @@
       for (let w = a; w <= b && w <= 56; w++) if (w >= 1) out.push(w);
     });
     return [...new Set(out)].sort((x, y) => x - y);
+  }
+  // [22,25,26,27] -> "22,25-27" (đọc lại bằng parseWeeks)
+  function weeksText(list) {
+    const w = [...new Set(list)].sort((a, b) => a - b), out = [];
+    for (let i = 0; i < w.length;) { let j = i; while (j + 1 < w.length && w[j + 1] === w[j] + 1) j++; out.push(j > i ? w[i] + '-' + w[j] : '' + w[i]); i = j + 1; }
+    return out.join(',');
   }
   function weekMask(weeks) {
     let lo = 0, hi = 0;
@@ -100,8 +105,10 @@
   const isPart = t => t === 'BT' || t === 'TH' || t === 'TT' || t === 'KHAC';
 
   /* ---------- nạp dữ liệu -> dataset ---------- */
-  function loadRows(rows, meta) {
-    meta = meta || {};
+  const makeSession = (day, s, e, weeks, room) => { const [wlo, whi] = weekMask(weeks); return { day, s, e, weeks, wlo, whi, room }; };
+  const sessSig = s => s.day + '|' + s.s + '|' + s.e + '|' + s.weeks.join(',');
+  const schedSig = ss => ss.map(sessSig).sort().join(';');
+  function loadRows(rows, source) {
     let headerIdx = -1;
     for (let i = 0; i < Math.min(rows.length, 15); i++) {
       const names = rows[i].map(c => norm(clean(c)));
@@ -124,22 +131,21 @@
     let title = '';
     for (let i = 0; i < Math.min(rows.length, 3); i++) { const c = clean(rows[i][0]); if (c) { title = c.split('\n')[0]; break; } }
 
-    const classes = new Map();
-    const warn = { noTime: 0, rows: 0 };
+    const classes = new Map(), courses = new Map();
+    const warn = { noTime: 0 };
     for (let i = dataStart; i < rows.length; i++) {
       const r = rows[i];
       const id = get(r, 'ma_lop');
       if (!/^\d+$/.test(id)) continue;
-      warn.rows++;
       let c = classes.get(id);
       if (!c) {
-        const note = get(r, 'ghi_chu');
-        const cm = get(r, 'khoi_luong').match(/^(\d+(?:\.\d+)?)\s*\(/);
-        let khoa = get(r, 'khoa');
-        if (!khoa) { const m = note.match(/K(\d{2})[A-Za-z]?\s*$/); khoa = m ? 'K' + m[1] : ''; }
+        const hp = get(r, 'ma_hp').toUpperCase();
+        if (!courses.has(hp)) {
+          const cm = get(r, 'khoi_luong').match(/^(\d+(?:\.\d+)?)\s*\(/);
+          courses.set(hp, { hp, name: get(r, 'ten_hp'), credits: cm ? +cm[1] : 0 });
+        }
         c = {
-          id, hp: get(r, 'ma_hp').toUpperCase(), name: get(r, 'ten_hp'), nameEn: get(r, 'ten_en'),
-          credits: cm ? +cm[1] : 0, note, khoa, program: get(r, 'ma_ql'), type: classType(get(r, 'loai_lop')),
+          id, hp, note: get(r, 'ghi_chu'), program: get(r, 'ma_ql'), type: classType(get(r, 'loai_lop')),
           kem: get(r, 'ma_lop_kem'), tn: get(r, 'can_tn').toUpperCase() === 'TN', sessions: []
         };
         classes.set(id, c);
@@ -149,17 +155,18 @@
       let tm = parseTime(get(r, 'thoi_gian'));
       if (!tm) tm = timeFromPeriods(get(r, 'bd'), get(r, 'kt'), get(r, 'kip'));
       if (!tm || !(day >= 2 && day <= 8)) { warn.noTime++; continue; }   // chưa có lịch cụ thể (đồ án, online...)
-      const weeks = parseWeeks(get(r, 'tuan'));
-      const key = day + '|' + tm[0] + '|' + tm[1] + '|' + weeks.join(',');
-      if (c.sessions.some(s => s.key === key)) continue;
-      const [wlo, whi] = weekMask(weeks);
-      c.sessions.push({ key, day, s: tm[0], e: tm[1], weeks, wlo, whi, room: get(r, 'phong') });
+      const ses = makeSession(day, tm[0], tm[1], parseWeeks(get(r, 'tuan')), get(r, 'phong')), sig = sessSig(ses);
+      if (!c.sessions.some(s => sessSig(s) === sig)) c.sessions.push(ses);
     }
-    const list = [...classes.values()];
-    const courses = new Map();
-    list.forEach(c => { if (!courses.has(c.hp)) courses.set(c.hp, { hp: c.hp, name: c.name, credits: c.credits }); });
-    const qm = (list.map(c => c.name).join('').match(/\?/g) || []).length;
-    return { title, source: meta.name || '', encoding: meta.encoding || '', classes: list, courses: [...courses.values()].sort((a, b) => a.hp.localeCompare(b.hp)), lostDiacritics: qm > 50, warn };
+    const list = [...courses.values()].sort((a, b) => a.hp.localeCompare(b.hp));
+    const lostDiacritics = list.filter(c => c.name.includes('?')).length > 20;
+    return { title, source: source || '', classes: [...classes.values()], courses: list, lostDiacritics, warn };
+  }
+  // dạng gọn để lưu vào localStorage (giới hạn khoảng 5 triệu ký tự): buổi học ghi thành mảng, tuần ghi dạng "22,25-31"
+  const packData = d => Object.assign({}, d, { packed: 1, classes: d.classes.map(c => Object.assign({}, c, { sessions: c.sessions.map(s => [s.day, s.s, s.e, weeksText(s.weeks), s.room]) })) });
+  function unpackData(d) {
+    if (d.packed) { d.classes.forEach(c => { c.sessions = c.sessions.map(([day, s, e, w, room]) => makeSession(day, s, e, parseWeeks(w), room)); }); delete d.packed; }
+    return d;                                          // không có packed: dữ liệu lưu từ bản cũ, dùng được ngay
   }
 
   function indexData(data) {
@@ -172,7 +179,7 @@
         if (p && p.type === 'LT') { if (!attach.has(p.id)) attach.set(p.id, []); attach.get(p.id).push(c); }
       }
     });
-    Object.defineProperty(data, '_index', { value: { byHp, byId, attach }, enumerable: false, configurable: true });
+    Object.defineProperty(data, '_index', { value: { byHp, byId, attach } });      // không enumerable: không bị ghi vào localStorage
     return data._index;
   }
 
@@ -193,14 +200,52 @@
   }
   // buổi nghỉ: sáng = trước 12:30, chiều = 12:30–17:45
   function offHit(s, off) {
-    if (!off) return false;
     if (off[s.day + 'S'] && s.s < 750) return true;
     if (off[s.day + 'C'] && s.e > 750 && s.s < 1065) return true;
     return false;
   }
 
+  /* ---------- giờ bận: [{ id, day, s, e, label }], áp dụng cho mọi tuần ---------- */
+  // đọc giờ gõ tay: 6h45, 6:45, 06:45, 645, 10h, 10 -> phút trong ngày (NaN nếu sai)
+  function parseClock(str) {
+    const m = String(str || '').trim().toLowerCase().match(/^(\d{1,2})(?:\s*[h:g.]\s*(\d{1,2})?|(\d{2}))?$/);
+    if (!m) return NaN;
+    const p = +(m[2] || m[3] || 0), t = +m[1] * 60 + p;
+    return p < 60 && t <= 1440 ? t : NaN;
+  }
+  const busyHit = (s, busy) => busy.find(b => b.day === s.day && s.s < b.e && b.s < s.e) || null;
+  // thêm một giờ bận, gộp với các khoảng cùng ghi chú đang chồng hoặc nối liền
+  let BID = 0;
+  function addBusy(list, x) {
+    let { day, s, e } = x; const label = x.label || '';
+    const rest = list.filter(b => {
+      if (b.day !== day || (b.label || '') !== label || b.s > e || s > b.e) return true;
+      s = Math.min(s, b.s); e = Math.max(e, b.e); return false;
+    });
+    if (rest.length < list.length) return addBusy(rest, { day, s, e, label });   // khoảng vừa nở ra có thể chạm thêm khoảng khác
+    return rest.concat({ id: Date.now().toString(36) + '-' + (++BID), day, s, e, label }).sort((a, b) => a.day - b.day || a.s - b.s);
+  }
+  // vì sao không chọn được lựa chọn này: { busy } | { pick } | null. picks: [{ hp, kind, opt }] đã chọn
+  function blockedBy(opt, busy, picks, ignoreWeeks) {
+    for (const s of opt.sessions) { const b = busyHit(s, busy); if (b) return { busy: b }; }
+    for (const p of picks) if (optionsConflict(opt, p.opt, false, ignoreWeeks)) return { pick: p };
+    return null;
+  }
+  // chia cột cho các khối chồng giờ nhau trong một ngày -> [{ item, lane, lanes }]
+  function layoutLanes(items) {
+    const out = []; let cl = [], ends = [], max = -1;
+    const flush = () => { cl.forEach(x => { x.lanes = ends.length; }); cl = []; ends = []; max = -1; };
+    items.slice().sort((a, b) => a.s - b.s || b.e - a.e).forEach(item => {
+      if (item.s >= max) flush();
+      let lane = ends.findIndex(e => e <= item.s); if (lane < 0) lane = ends.length;
+      ends[lane] = item.e; max = Math.max(max, item.e);
+      const r = { item, lane, lanes: 1 }; cl.push(r); out.push(r);
+    });
+    flush();
+    return out;
+  }
+
   /* ---------- chia nhóm lựa chọn cho từng môn ---------- */
-  let UID = 0;
   // Mã lớp phải chọn trên cổng đăng ký: LT và BT tách riêng thì chỉ cần mã BT (lớp LT tự đi theo); các trường hợp khác lấy đủ mã
   function registerIds(members) {
     const hasBT = members.some(c => c.type === 'BT');
@@ -209,30 +254,39 @@
   function makeOption(members) {
     const sessions = [];
     members.forEach(c => c.sessions.forEach(s => sessions.push({ day: s.day, s: s.s, e: s.e, wlo: s.wlo, whi: s.whi, weeks: s.weeks, room: s.room, classId: c.id, type: c.type, hp: c.hp })));
-    const sig = sessions.map(s => s.day + '|' + s.s + '|' + s.e + '|' + s.weeks.join(',')).sort().join(';');
-    return { uid: ++UID, key: members.map(c => c.id).join('+'), hp: members[0].hp, classes: members, ids: members.map(c => c.id), regIds: registerIds(members), sessions, sig, alts: [] };
+    const ids = members.map(c => c.id);
+    return { key: ids.join('+'), classes: members, ids, regIds: registerIds(members), sessions, sig: schedSig(sessions), alts: [] };
   }
-  function dedupe(rawMembers, stat) {
+  // gộp các lựa chọn cùng lịch (vào alts), bỏ lựa chọn có buổi tự trùng nhau
+  function dedupe(rawMembers) {
     const bySig = new Map(), out = [];
     rawMembers.forEach(m => {
       const o = makeOption(m);
-      if (selfConflict(o.sessions)) { stat.self++; return; }
+      if (selfConflict(o.sessions)) return;
       const ex = bySig.get(o.sig);
       if (ex) ex.alts.push(o); else { bySig.set(o.sig, o); out.push(o); }
     });
     return out;
   }
 
-  /* plan: trả về { groups:[{hp,kind,options}], notes:[...], perCourse:{hp:{...}} }
-     st: { disabled:{mãLớp:true}, skip:{hp:true}, off:{'2S':true,...} } */
+  /* plan: trả về { groups:[{hp,kind,options}], notes:[{t,hp,kind}], perCourse:{hp:{tn,options,tnOptions}} }
+     st: { disabled:{mãLớp:true}, skip:{hp:true}, off:{'2S':true,...}, busy:[{day,s,e}] } */
   function plan(data, hps, st) {
     st = st || {};
-    const disabled = st.disabled || {}, skip = st.skip || {}, off = st.off || {};
+    const disabled = st.disabled || {}, skip = st.skip || {}, off = st.off || {}, busy = st.busy || [];
+    const free = o => !o.sessions.some(s => offHit(s, off) || busyHit(s, busy));
     const { byHp, attach } = indexData(data);
     const groups = [], notes = [], perCourse = {};
+    const addGroup = (hp, kind, raw) => {
+      const all = dedupe(raw), options = all.filter(free);
+      const t = !raw.length ? 'allUnchecked' : !all.length ? 'selfConflict' : !options.length ? 'offConflict' : '';
+      if (t) notes.push({ t, hp, kind });
+      groups.push({ hp, kind, options });
+      return options.length;
+    };
     hps.forEach(hp => {
       const all = byHp.get(hp) || [];
-      const pc = perCourse[hp] = { hp, name: all[0] ? all[0].name : '', credits: all[0] ? all[0].credits : 0, total: all.length, tn: all.some(c => c.tn), skipped: !!skip[hp], options: 0, tnOptions: 0 };
+      const pc = perCourse[hp] = { tn: all.some(c => c.tn), options: 0, tnOptions: 0 };
       if (skip[hp]) return;
       if (!all.length) { notes.push({ t: 'missing', hp }); return; }
       const sched = all.filter(c => c.sessions.length);
@@ -242,39 +296,18 @@
       if (pc.tn && !tnCls.length) notes.push({ t: 'tnNoClass', hp });
 
       // nhóm TN đứng trước nhóm LT/BT: cổng đăng ký yêu cầu chọn mã lớp TN trước
-      if (tnCls.length) {
-        const raw = tnCls.filter(c => !disabled[c.id]).map(c => [c]);
-        let options = dedupe(raw, { self: 0 });
-        const before = options.length;
-        options = options.filter(o => !o.sessions.some(s => offHit(s, off)));
-        if (!raw.length) notes.push({ t: 'allUnchecked', hp, kind: 'tn' });
-        else if (before && !options.length) notes.push({ t: 'offConflict', hp, kind: 'tn' });
-        groups.push({ hp, kind: 'tn', options });
-        pc.tnOptions = options.length;
-      }
+      if (tnCls.length) pc.tnOptions = addGroup(hp, 'tn', tnCls.filter(c => !disabled[c.id]).map(c => [c]));
       if (mainCls.length) {
         const raw = [];
         mainCls.forEach(c => {
-          if (isPart(c.type) && c.kem && c.kem !== c.id) {
-            const p = (attach.get(c.kem) || []).includes(c);       // BT/TH này đi kèm một lớp LT -> xử lý ở nhánh LT
-            if (p) return;
-          }
-          if (disabled[c.id]) return;
+          if (disabled[c.id] || (attach.get(c.kem) || []).includes(c)) return;       // BT/TH đi kèm một lớp LT -> xử lý ở nhánh LT
           if (c.type === 'LT') {
             const atts = (attach.get(c.id) || []).filter(b => b.sessions.length);
             if (atts.length) atts.forEach(b => { if (!disabled[b.id]) raw.push([c, b]); });
             else raw.push([c]);
           } else raw.push([c]);
         });
-        const stat = { self: 0 };
-        let options = dedupe(raw, stat);
-        const before = options.length;
-        options = options.filter(o => !o.sessions.some(s => offHit(s, off)));
-        if (!raw.length) notes.push({ t: 'allUnchecked', hp, kind: 'main' });
-        else if (before && !options.length) notes.push({ t: 'offConflict', hp, kind: 'main' });
-        else if (!before && stat.self) notes.push({ t: 'selfConflict', hp });
-        groups.push({ hp, kind: 'main', options });
-        pc.options = options.length;
+        pc.options = addGroup(hp, 'main', raw);
       }
     });
     return { groups, notes, perCourse };
@@ -321,7 +354,7 @@
     const limit = Math.min(st.limit || 1e6, MAX_RESULTS);
     const G = groups.length;
     const R = { groups, done: false, limitHit: false, count: 0, error: null, order: new Uint32Array(0) };
-    const finishEmpty = () => { R.done = true; R.step = () => { }; R.get = () => []; R.progress = () => 100; R.stop = () => { }; R.finalize = () => { }; R.sortJob = null; return R; };
+    const finishEmpty = () => Object.assign(R, { done: true, step() { }, stop() { }, finalize() { } });
     if (!G || groups.some(g => !g.options.length)) return finishEmpty();
 
     const opts = [], gStart = [], gEnd = [];
@@ -404,10 +437,10 @@
       let f = 0; for (let d = 0; d < G; d++) f += pos[d] * suf[d + 1];
       return Math.min(100, 100 * f / total);
     };
-    // kết quả thứ i -> mảng theo đúng thứ tự nhóm ban đầu: { group, hp, kind, opt }
+    // kết quả thứ i -> mảng theo đúng thứ tự nhóm ban đầu: { hp, kind, opt }
     R.get = function (i) {
       const ch = chunks[i >>> 15], off = (i & (CH - 1)) * G, out = new Array(G);
-      for (let d = 0; d < G; d++) { const g = gOrder[d]; out[g] = { group: g, hp: groups[g].hp, kind: groups[g].kind, opt: opts[depthIds[d][ch[off + d]]] }; }
+      for (let d = 0; d < G; d++) { const g = gOrder[d]; out[g] = { hp: groups[g].hp, kind: groups[g].kind, opt: opts[depthIds[d][ch[off + d]]] }; }
       return out;
     };
     // dùng khi sắp xếp (tới 1 triệu lần): đọc thẳng các lựa chọn, không tạo object trung gian như R.get
@@ -428,7 +461,6 @@
       const M = Math.min(R.count, 1e6), keyFn = SORT_KEYS[crit], keys = new Float32Array(M);
       let i = 0;
       return {
-        total: M,
         step(n) { const end = Math.min(M, i + n); for (; i < end; i++) keys[i] = keyFn(R.metrics(R.order[i])); return i >= M; },
         progress() { return M ? 100 * i / M : 100; },
         apply() {
@@ -445,7 +477,6 @@
      Lớp có trong file TKB đang nạp thì lấy theo file TKB (thông tin mới nhất); không có thì dựng lại từ lịch lưu trong kế hoạch.
      Trả về { picks:[{hp,kind,opt}], info: Map hp->{hp,name,credits}, missing:[mã lớp], changed:[mã lớp], createdAt, source } */
   const hmToMin = t => { const m = String(t || '').match(/^(\d{1,2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : NaN; };
-  const schedSig = ss => ss.map(s => s.day + '|' + s.s + '|' + s.e + '|' + s.weeks.join(',')).sort().join(';');
   function readPlan(data, p) {
     if (typeof p === 'string') {
       try { p = JSON.parse(p.replace(/^﻿/, '')); } catch (e) { throw new Error('Nội dung không phải JSON hợp lệ.'); }
@@ -465,41 +496,37 @@
             const day = +x.day, s = hmToMin(x.start), e = hmToMin(x.end);
             if (!(day >= 2 && day <= 8 && e > s)) return;
             const weeks = [...new Set((x.weeks || []).map(Number).filter(w => w >= 1 && w <= 56))].sort((a, b) => a - b);
-            const [wlo, whi] = weekMask(weeks);
-            sessions.push({ key: day + '|' + s + '|' + e + '|' + weeks.join(','), day, s, e, weeks, wlo, whi, room: clean(x.room) });
+            sessions.push(makeSession(day, s, e, weeks, clean(x.room)));
           });
           const known = byId.get(id);
           if (known) { if (sessions.length && schedSig(known.sessions) !== schedSig(sessions)) changed.add(id); return known; }
           missing.add(id);
           const meta = (ch.classes || []).find(k => String(k.id) === id) || {};
-          return { id, hp, name: clean(pc.name), credits: +pc.credits || 0, note: clean(meta.note), khoa: '', program: clean(meta.program),
-            type: meta.type || 'KHAC', kem: clean(meta.linkedTo), tn: false, sessions };
+          return { id, hp, note: clean(meta.note), program: clean(meta.program), type: meta.type || 'KHAC', kem: clean(meta.linkedTo), tn: false, sessions };
         });
         return members.length ? makeOption(members) : null;
       }).filter(Boolean);
       if (!opts.length) return;
       const opt = opts[0]; opt.alts = opts.slice(1);
-      picks.push({ group: picks.length, hp, kind: pc.kind === 'tn' ? 'tn' : 'main', opt });
+      picks.push({ hp, kind: pc.kind === 'tn' ? 'tn' : 'main', opt });
     });
     if (!picks.length) throw new Error('File kế hoạch không có môn nào.');
     // cùng thứ tự với khi xếp: theo môn, trong mỗi môn TN đứng trước (kế hoạch xuất từ bản cũ để TN sau)
     const order = [...info.keys()];
     picks.sort((a, b) => order.indexOf(a.hp) - order.indexOf(b.hp) || (a.kind === 'tn' ? 0 : 1) - (b.kind === 'tn' ? 0 : 1));
-    picks.forEach((x, i) => { x.group = i; });
     return { picks, info, missing: [...missing], changed: [...changed], createdAt: clean(p.createdAt), source: clean(p.source) };
   }
 
   // Khi không có cách xếp: tìm các cặp môn chỉ còn đúng 1 lựa chọn mà vẫn trùng nhau
   function diagnose(groups, st) {
-    st = st || {};
     const single = groups.filter(g => g.options.length === 1), out = [];
     for (let i = 0; i < single.length; i++) for (let j = i + 1; j < single.length; j++)
-      if (optionsConflict(single[i].options[0], single[j].options[0], !!st.adjacent, st.interleave === false)) out.push([single[i], single[j]]);
+      if (optionsConflict(single[i].options[0], single[j].options[0], st.adjacent, !st.interleave)) out.push([single[i], single[j]]);
     return out;
   }
 
   return {
-    norm, clean, decodeBytes, parseCSV, parseWeeks, parseTime, fmtTime, dayName, loadRows, indexData, plan, createSearch, diagnose, readPlan,
-    sessionsConflict, optionsConflict, metricsOf, SORT_KEYS
+    decodeBytes, parseCSV, loadRows, packData, unpackData, indexData, plan, createSearch, diagnose, metricsOf, readPlan,
+    parseClock, addBusy, blockedBy, layoutLanes, fmtTime, dayName, weeksText
   };
 });
