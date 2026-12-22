@@ -476,45 +476,97 @@
   /* ---------- đọc lại file kế hoạch đã xuất (format "hust-tkb-plan") ----------
      Lớp có trong file TKB đang nạp thì lấy theo file TKB (thông tin mới nhất); không có thì dựng lại từ lịch lưu trong kế hoạch.
      Trả về { picks:[{hp,kind,opt}], info: Map hp->{hp,name,credits}, missing:[mã lớp], changed:[mã lớp], createdAt, source } */
-  const hmToMin = t => { const m = String(t || '').match(/^(\d{1,2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : NaN; };
-  function readPlan(data, p) {
-    if (typeof p === 'string') {
-      try { p = JSON.parse(p.replace(/^﻿/, '')); } catch (e) { throw new Error('Nội dung không phải JSON hợp lệ.'); }
+  const hmToMin = t => { const m = String(t || '').match(/^(\d{1,2}):([0-5]\d)$/); return m ? +m[1] * 60 + +m[2] : NaN; };
+  const byRank = choices => choices.slice().sort((a, b) => (a.rank || 0) - (b.rank || 0));
+  // đọc và kiểm tra nội dung JSON; sai chỗ nào thì ném lỗi ghi rõ chỗ đó (mỗi lỗi một dòng)
+  function parsePlan(text) {
+    let p;
+    text = String(text).replace(/^\uFEFF/, '');
+    try { p = JSON.parse(text); }
+    catch (e) {
+      const at = /position (\d+)/.exec(e.message), line = at ? text.slice(0, +at[1]).split('\n').length : 0;
+      throw new Error('Nội dung không phải JSON hợp lệ' + (line ? ', lỗi gần dòng ' + line : /end of JSON/i.test(e.message) ? ', file bị thiếu phần cuối' : '') + '.');
     }
-    if (!p || p.format !== 'hust-tkb-plan' || !Array.isArray(p.courses)) throw new Error('Không phải file kế hoạch của app (thiếu format "hust-tkb-plan").');
+    if (!p || p.format !== 'hust-tkb-plan') throw new Error('Không phải file kế hoạch của app (thiếu format "hust-tkb-plan").');
+    if (!Array.isArray(p.courses) || !p.courses.length) throw new Error('File kế hoạch không có môn nào (phần courses bị thiếu hoặc sai).');
+    const errs = [], seen = new Set(), chosen = new Set(), isObj = x => !!x && typeof x === 'object' && !Array.isArray(x), isId = v => /^\d+$/.test(String(v));
+    p.courses.forEach((c, i) => {
+      const hp = isObj(c) ? clean(c.hp).toUpperCase() : '', where = hp ? 'Môn ' + hp + (c.kind === 'tn' ? ' (TN)' : '') : 'Môn thứ ' + (i + 1), bad = m => errs.push(where + ': ' + m);
+      if (!hp) return bad('thiếu mã học phần (hp).');
+      if (c.kind !== 'main' && c.kind !== 'tn') return bad('kind phải là "main" hoặc "tn".');
+      if (seen.has(hp + c.kind)) return bad('bị ghi hai lần.');
+      seen.add(hp + c.kind);
+      if (!Array.isArray(c.choices) || !c.choices.length || !c.choices.every(isObj)) return bad('phần choices bị thiếu hoặc sai.');
+      byRank(c.choices).forEach((ch, k) => {
+        if (!Array.isArray(ch.classIds) || !ch.classIds.length || !ch.classIds.every(isId)) return bad('mã lớp (classIds) bị thiếu hoặc sai.');
+        if (!k) ch.classIds.forEach(id => chosen.add(String(id)));
+        if (!Array.isArray(ch.schedule)) return bad('lớp ' + ch.classIds.join(' + ') + ' thiếu lịch học (schedule).');
+        ch.schedule.forEach(x => {
+          if (!isObj(x) || !ch.classIds.map(String).includes(String(x.classId))) return bad('lịch học có mã lớp không khớp với classIds.');
+          const cls = 'lớp ' + x.classId + ': ', s = hmToMin(x.start), e = hmToMin(x.end);
+          if (!(Number.isInteger(+x.day) && +x.day >= 2 && +x.day <= 8)) bad(cls + 'thứ (day) phải từ 2 đến 8.');
+          if (!(s < 1440 && e <= 1440)) bad(cls + 'giờ học phải có dạng "06:45".');
+          else if (e <= s) bad(cls + 'giờ kết thúc phải sau giờ bắt đầu.');
+          if (!Array.isArray(x.weeks) || !x.weeks.every(w => Number.isInteger(+w) && +w >= 1 && +w <= 56)) bad(cls + 'tuần học (weeks) phải là danh sách số từ 1 đến 56.');
+        });
+      });
+    });
+    if (!errs.length && Array.isArray(p.classIds)) p.classIds.forEach(id => { if (!chosen.has(String(id))) errs.push('Mã lớp ' + id + ' ở đầu file (classIds) không có trong phần courses.'); });
+    if (errs.length) throw new Error([...new Set(errs)].slice(0, 6).join('\n') + (errs.length > 6 ? '\n…' : ''));
+    return p;
+  }
+  // các buổi học ghi trong JSON của một lớp
+  const planSessions = (ch, id) => ch.schedule.filter(x => String(x.classId) === String(id)).map(x =>
+    makeSession(+x.day, hmToMin(x.start), hmToMin(x.end), [...new Set(x.weeks.map(Number))].sort((a, b) => a - b), clean(x.room)));
+
+  function readPlan(data, text) {
+    const p = parsePlan(text);
     const byId = data ? indexData(data).byId : new Map();
     const picks = [], info = new Map(), missing = new Set(), changed = new Set();
     p.courses.forEach(pc => {
-      const hp = clean(pc && pc.hp).toUpperCase();
-      if (!hp || !Array.isArray(pc.choices)) return;
+      const hp = clean(pc.hp).toUpperCase();
       if (!info.has(hp)) info.set(hp, { hp, name: clean(pc.name), credits: +pc.credits || 0 });
-      const opts = pc.choices.slice().sort((a, b) => (a.rank || 0) - (b.rank || 0)).map(ch => {
-        const members = (ch.classIds || []).map(v => {
-          const id = String(v), sessions = [];
-          (ch.schedule || []).forEach(x => {
-            if (String(x.classId) !== id) return;
-            const day = +x.day, s = hmToMin(x.start), e = hmToMin(x.end);
-            if (!(day >= 2 && day <= 8 && e > s)) return;
-            const weeks = [...new Set((x.weeks || []).map(Number).filter(w => w >= 1 && w <= 56))].sort((a, b) => a - b);
-            sessions.push(makeSession(day, s, e, weeks, clean(x.room)));
-          });
-          const known = byId.get(id);
-          if (known) { if (sessions.length && schedSig(known.sessions) !== schedSig(sessions)) changed.add(id); return known; }
-          missing.add(id);
-          const meta = (ch.classes || []).find(k => String(k.id) === id) || {};
-          return { id, hp, note: clean(meta.note), program: clean(meta.program), type: meta.type || 'KHAC', kem: clean(meta.linkedTo), tn: false, sessions };
-        });
-        return members.length ? makeOption(members) : null;
-      }).filter(Boolean);
-      if (!opts.length) return;
+      const opts = byRank(pc.choices).map(ch => makeOption(ch.classIds.map(v => {
+        const id = String(v), sessions = planSessions(ch, id), known = byId.get(id);
+        if (known) { if (sessions.length && schedSig(known.sessions) !== schedSig(sessions)) changed.add(id); return known; }
+        missing.add(id);
+        const meta = (ch.classes || []).find(k => String(k.id) === id) || {};
+        return { id, hp, note: clean(meta.note), program: clean(meta.program), type: meta.type || 'KHAC', kem: clean(meta.linkedTo), tn: false, sessions };
+      })));
       const opt = opts[0]; opt.alts = opts.slice(1);
-      picks.push({ hp, kind: pc.kind === 'tn' ? 'tn' : 'main', opt });
+      picks.push({ hp, kind: pc.kind, opt });
     });
-    if (!picks.length) throw new Error('File kế hoạch không có môn nào.');
     // cùng thứ tự với khi xếp: theo môn, trong mỗi môn TN đứng trước (kế hoạch xuất từ bản cũ để TN sau)
     const order = [...info.keys()];
     picks.sort((a, b) => order.indexOf(a.hp) - order.indexOf(b.hp) || (a.kind === 'tn' ? 0 : 1) - (b.kind === 'tn' ? 0 : 1));
     return { picks, info, missing: [...missing], changed: [...changed], createdAt: clean(p.createdAt), source: clean(p.source) };
+  }
+
+  /* ---------- mở kế hoạch để sửa tiếp ----------
+     p: kết quả parsePlan. Giờ học luôn lấy theo file TKB; các lớp trùng lịch với nhau (theo file TKB hoặc theo giờ ghi trong JSON) bị hủy hết.
+     Trả về { courses:[hp], picks:[{hp,kind,opt}], lost:[{hp,ids,noCourse}], clash:[{a,b,at,json}] (a, b: pick; b = null: tự trùng), changed:[mã lớp] } */
+  function editPlan(data, p, ignoreWeeks) {
+    const { byHp, byId } = indexData(data), courses = [], found = [], lost = [], clash = [], changed = [], cut = new Set();
+    const firstHit = (A, B, anyWeek) => { for (const x of A) for (const y of B) if (x !== y && sessionsConflict(x, y, false, anyWeek)) return x; return null; };
+    p.courses.forEach(pc => {
+      const hp = clean(pc.hp).toUpperCase(), ch = byRank(pc.choices)[0], ids = ch.classIds.map(String), want = ids.slice().sort().join();
+      if (!byHp.has(hp)) { lost.push({ hp, ids, noCourse: true }); return; }
+      if (!courses.includes(hp)) courses.push(hp);
+      const g = plan(data, [hp], {}).groups.find(x => x.kind === pc.kind);
+      const opt = g && g.options.flatMap(o => [o, ...o.alts]).find(o => [o.ids, o.regIds].some(l => l.slice().sort().join() === want));
+      if (!opt) { lost.push({ hp, ids }); return; }
+      ids.forEach(id => { const ss = planSessions(ch, id); if (ss.length && schedSig(ss) !== schedSig(byId.get(id).sessions)) changed.push(id); });
+      found.push({ hp, kind: pc.kind, opt, json: ids.flatMap(id => planSessions(ch, id)) });
+    });
+    found.forEach((a, i) => {
+      const self = firstHit(a.json, a.json, false);
+      if (self) { clash.push({ a, b: null, at: self, json: true }); cut.add(a); }
+      found.slice(i + 1).forEach(b => {
+        const real = firstHit(a.opt.sessions, b.opt.sessions, ignoreWeeks), at = real || firstHit(a.json, b.json, ignoreWeeks);
+        if (at) { clash.push({ a, b, at, json: !real }); cut.add(a).add(b); }
+      });
+    });
+    return { courses, picks: found.filter(x => !cut.has(x)), lost, clash, changed: changed.filter(id => !clash.some(c => [c.a, c.b].some(x => x && x.opt.ids.includes(id)))) };
   }
 
   // Khi không có cách xếp: tìm các cặp môn chỉ còn đúng 1 lựa chọn mà vẫn trùng nhau
@@ -526,7 +578,7 @@
   }
 
   return {
-    decodeBytes, parseCSV, loadRows, packData, unpackData, indexData, plan, createSearch, diagnose, metricsOf, readPlan,
+    decodeBytes, parseCSV, loadRows, packData, unpackData, indexData, plan, createSearch, diagnose, metricsOf, parsePlan, readPlan, editPlan,
     parseClock, addBusy, blockedBy, layoutLanes, fmtTime, dayName, weeksText
   };
 });

@@ -73,13 +73,14 @@
       <label class="check only-auto"><input type="checkbox" id="optAdj"> Bỏ qua các kết quả có 2 lớp học liên tiếp nhau (không có giờ nghỉ giữa hai lớp)</label>
     </section>
 
-    <section class="card only-auto">
-      <button id="runBtn" type="button" class="primary">Xếp thời khóa biểu</button>
+    <section class="card">
+      <button id="runBtn" type="button" class="primary only-auto">Xếp thời khóa biểu</button>
       <div class="row plan">
-        <button id="planBtn" type="button" title="Mở lại file kế hoạch đã xuất (ke-hoach-dang-ky_*.json) để xem lại thời khóa biểu">Mở kế hoạch (.json)</button>
+        <button id="planBtn" type="button" title="Mở lại file kế hoạch đã xuất (ke-hoach-dang-ky_*.json): tab Gợi ý lịch để xem lại, tab Tự xếp lịch để sửa tiếp">Mở kế hoạch (.json)</button>
         <button id="planPaste" type="button" title="Dán nội dung JSON đã sao chép bằng nút &quot;Sao chép JSON&quot;">Dán JSON</button>
         <input type="file" id="planInput" accept=".json,application/json" hidden>
       </div>
+      <div class="muted small only-manual">Mở kế hoạch đã xuất để sửa tiếp. Cần nạp file TKB tổng.</div>
       <div class="muted small">Trang chỉ mang tính tham khảo — luôn đối chiếu lại lớp trên cổng đăng ký.</div>
     </section>
   </aside>

@@ -77,7 +77,11 @@ input[type=checkbox]{accent-color:var(--acc);width:13px;height:13px;margin:2px 0
 /* ----- thông báo ----- */
 .notice{margin:6px 0;padding:6px 9px;border-radius:3px;font-size:12px;background:var(--warnbg);color:var(--warn);border-left:2px solid var(--warn)}
 .notice.err{background:var(--errbg);color:var(--err);border-left-color:var(--err)}
+.notice.ok{background:var(--accdim);color:var(--acc);border-left-color:var(--acc)}
 .notice b{color:inherit}
+.planmsg{position:relative}
+.planmsg .notice:first-child{padding-right:30px}
+.planmsg>.x{position:absolute;top:5px;right:4px}
 .badge{font-size:11px;padding:0 6px;border-radius:3px;border:1px solid var(--line2);color:var(--muted);white-space:nowrap}
 .badge.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,transparent)}
 .badge.err{color:var(--err);border-color:color-mix(in srgb,var(--err) 40%,transparent)}

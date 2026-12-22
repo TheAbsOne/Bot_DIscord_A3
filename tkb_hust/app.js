@@ -43,7 +43,7 @@
       else { const wb = XLSX.read(buf, { sheets: 0 }); rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }); }
       S.data = T.loadRows(rows, file.name);
       say(saveData() ? '' : '<div class="notice">Trình duyệt không đủ chỗ để nhớ file này, lần sau mở app bạn cần nạp lại file.</div>');
-      resetResults(); save(); renderAll();
+      resetResults(); save(); renderAll(); applyPending();
     } catch (e) { say('<div class="notice err">Không đọc được file: ' + esc(e.message) + '</div>'); }
   }
   function setStatus(html) { $('#status').innerHTML = html || ''; }
@@ -352,7 +352,7 @@
     document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
   }
   function setTab(t) {
-    S.tab = t; showTab(); save(); renderCourses();
+    S.tab = t; showTab(); save(); renderCourses(); applyPending();
     if (S.tab === 'auto' && S.ran && !S.search) run(S.ranSort); else syncPreview();
   }
 
@@ -360,7 +360,7 @@
      S.manual[hp] = { tn: khóa lựa chọn, main: khóa lựa chọn }; khóa = các mã lớp nối bằng "+" */
   const KIND = { tn: 'Thí nghiệm', main: 'Lý thuyết / Bài tập' };
   const typeName = t => t === 'KHAC' ? 'khác' : t;
-  const M = { act: null, slot: '', week: 0, note: [] };         // môn đang chọn {hp, kind}, khung giờ đang lọc, tuần đang xem (0 = cả kỳ), thông báo
+  const M = { act: null, slot: '', week: 0, note: [], plan: '', pend: null };   // môn đang chọn {hp, kind}, khung giờ đang lọc, tuần đang xem (0 = cả kỳ), thông báo, thông báo của lần mở kế hoạch gần nhất, kế hoạch chờ file TKB
   const variants = o => [o].concat(o.alts);
   const groupOf = (gs, kind) => gs.find(g => g.kind === kind);
   const slotKey = x => x.day + '|' + x.s + '|' + x.e;
@@ -421,8 +421,8 @@
   function renderManual() {
     if (S.tab !== 'manual') return;
     const st = manualState();
-    $('#mStatus').innerHTML = M.note.map(x => `<div class="notice">${x}</div>`).join('');
-    if (!st.list.length) $('#mCourses').innerHTML = `<span class="muted">${S.data ? 'Thêm môn ở mục "Môn học", rồi bấm vào môn để chọn giờ học.' : 'Nạp file thời khóa biểu trước, sau đó thêm các môn muốn học.'}</span>`;
+    $('#mStatus').innerHTML = (M.plan ? `<div class="planmsg">${M.plan}<button type="button" class="x" data-planok title="Ẩn thông báo">×</button></div>` : '') + M.note.map(x => `<div class="notice">${x}</div>`).join('');
+    if (!st.list.length) $('#mCourses').innerHTML = `<span class="muted">${S.data ? 'Thêm môn ở mục "Môn học", rồi bấm vào môn để chọn giờ học. Hoặc mở kế hoạch (.json) đã lưu để sửa tiếp.' : 'Nạp file thời khóa biểu trước, sau đó thêm các môn muốn học hoặc mở kế hoạch (.json) đã lưu để sửa tiếp.'}</span>`;
 
     // môn đang chọn: có TN thì phải chọn TN trước, chưa có TN thì khóa bước LT/BT
     let it = (M.act && st.list.find(x => x.hp === M.act.hp && x.groups.length)) || null, cand = [], locked = false;
@@ -507,6 +507,36 @@
     const left = st.list.filter(x => x.groups.some(g => !x.sel[g.kind])).map(x => x.hp), none = st.list.filter(x => !x.groups.length).map(x => x.hp);
     el.innerHTML = `<div class="vtools">${left.length ? `<span class="warnt">Chưa chọn xong: ${esc(left.join(', '))}</span>` : '<span class="okt">Đã chọn xong mọi môn có lịch.</span>'}${none.length ? `<span class="warnt">Chưa có lịch học: ${esc(none.join(', '))}</span>` : ''}<span class="sp"></span>${ACT_BTNS}</div>${chipsHTML(st.picks)}${regHTML(st.picks)}<div style="margin-top:8px">${listHTML(st.picks)}</div>`;
   }
+  /* ---------- mở kế hoạch (.json) để sửa tiếp: chỉ ở tab tự xếp lịch, bắt buộc có file TKB ---------- */
+  const planErr = (name, e) => `<div class="notice err">Không mở được kế hoạch${name ? ' ' + esc(name) : ''}:<br>${esc(e.message).replace(/\n/g, '<br>')}</div>`;
+  function sayPlan(html) { M.plan = html; renderManual(); }
+  function openForEdit(text, name) {
+    let p;
+    try { p = T.parsePlan(text); } catch (e) { M.pend = null; sayPlan(planErr(name, e)); return false; }
+    M.pend = { p, name: name || 'JSON đã dán' };
+    if (S.data) return applyPending();
+    sayPlan(`<div class="notice">Đã đọc kế hoạch <b>${esc(M.pend.name)}</b>. Hãy nạp file TKB tổng để bắt đầu chỉnh sửa.</div>`);
+    return true;
+  }
+  // đưa kế hoạch đang chờ vào tab tự xếp khi đã có file TKB
+  function applyPending() {
+    if (!M.pend || !S.data || S.tab !== 'manual') return false;
+    const { p, name } = M.pend, r = T.editPlan(S.data, p, !S.interleave), label = x => `<b>${esc(x.hp)}${x.kind === 'tn' ? ' TN' : ''}</b> (lớp ${esc(x.opt.regIds.join(' + '))})`;
+    M.pend = null;
+    const lost = r.lost.map(x => `<div class="notice err">${x.noCourse ? `Môn <b>${esc(x.hp)}</b> không có trong file TKB đang nạp nên bị bỏ qua.` : `Môn <b>${esc(x.hp)}</b>: không tìm thấy lớp ${esc(x.ids.join(' + '))} trong file TKB, hãy chọn lại lớp.`}</div>`).join('');
+    if (!r.courses.length) { sayPlan(`<div class="notice err">Không môn nào trong <b>${esc(name)}</b> có trong file TKB đang nạp. Có thể kế hoạch này thuộc kỳ khác. Lịch đang xếp được giữ nguyên.</div>`); return false; }
+    if (S.courses.some(h => S.manual[h] && (S.manual[h].tn || S.manual[h].main)) && !window.confirm(`Mở "${name}" sẽ thay lịch đang xếp ở tab này. Tiếp tục?`)) return false;
+    S.courses = r.courses; S.manual = {};
+    r.courses.forEach(h => delete S.skip[h]);
+    r.picks.forEach(x => { (S.manual[x.hp] = S.manual[x.hp] || {})[x.kind] = x.opt.key; x.opt.ids.forEach(id => delete S.disabled[id]); });
+    M.week = 0; activate(null);
+    M.plan = `<div class="notice ok">Đã mở kế hoạch <b>${esc(name)}</b>. Bấm vào môn hoặc lớp trên lịch để sửa tiếp.</div>` + lost
+      + r.clash.map(c => `<div class="notice err">${c.b ? `Đã hủy ${label(c.a)} và ${label(c.b)} vì trùng lịch nhau` : `Đã hủy ${label(c.a)} vì các buổi của lớp tự trùng nhau`} lúc ${busyText(c.at)}${c.json ? ' (theo giờ ghi trong file JSON)' : ''}. Hãy chọn lại.</div>`).join('')
+      + (r.changed.length ? `<div class="notice">Giờ học của lớp ${esc(r.changed.join(', '))} trong file JSON khác với file TKB, app dùng giờ của file TKB.</div>` : '');
+    refresh();
+    return true;
+  }
+
   function bindManual() {
     $('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
     $('#busyDays').innerHTML = DAYS.map(d => `<label><input type="checkbox" value="${d}"><span>${T.dayName(d)}</span></label>`).join('');
@@ -521,6 +551,7 @@
       if ((b = hit('pick'))) return manualPick(M.act.hp, M.act.kind, b.dataset.pick);
       if ((b = hit('slot'))) { M.slot = M.slot === b.dataset.slot ? '' : b.dataset.slot; return renderManual(); }
       if ((b = hit('step'))) { activate(M.act.hp, b.dataset.step); return renderManual(); }
+      if (hit('planok')) return sayPlan('');
       if (hit('mclose')) { activate(null); return renderManual(); }
       if ((b = hit('mact'))) { const same = M.act && M.act.hp === b.dataset.mact && !b.dataset.kind; activate(same ? null : b.dataset.mact, b.dataset.kind); return renderManual(); }
     });
@@ -628,10 +659,10 @@
 
   /* ---------- nhập lại kế hoạch đã xuất (.json hoặc dán JSON) ---------- */
   function importPlan(text, name) {
-    if (S.tab !== 'auto') setTab('auto');
+    if (S.tab === 'manual') return openForEdit(text, name);      // tab gợi ý chỉ xem lại, tab tự xếp mở để sửa
     let r;
     try { r = T.readPlan(S.data, text); }
-    catch (e) { setStatus(`<div class="notice err">Không mở được kế hoạch${name ? ' ' + esc(name) : ''}: ${esc(e.message)}</div>`); return false; }
+    catch (e) { setStatus(planErr(name, e)); return false; }
     resetResults();
     const ids = list => list.map(esc).join(', ');
     let msg = '';
@@ -660,7 +691,7 @@
     if (t.trim()) importPlan(t, '');
   }
   async function openFile(file) {
-    if (/\.json$/i.test(file.name)) importPlan(await file.text(), file.name); else loadFile(file);
+    if (/\.json$/i.test(file.name)) importPlan(await file.text(), file.name); else await loadFile(file);
   }
 
   /* ---------- sự kiện ---------- */
@@ -669,7 +700,10 @@
     fi.addEventListener('change', () => { if (fi.files[0]) openFile(fi.files[0]); fi.value = ''; });
     ['dragover', 'dragenter'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
     ['dragleave', 'drop'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
-    document.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) openFile(f); });   // .json = kế hoạch, còn lại = file TKB
+    document.addEventListener('drop', async e => {      // .json = kế hoạch, còn lại = file TKB; thả cả hai cùng lúc thì nạp file TKB trước
+      const fs = [...(e.dataTransfer ? e.dataTransfer.files : [])], js = f => /\.json$/i.test(f.name);
+      for (const f of [fs.find(x => !js(x)), fs.find(js)]) if (f) await openFile(f);
+    });
     const pi = $('#planInput');
     $('#planBtn').addEventListener('click', () => pi.click());
     pi.addEventListener('change', () => { if (pi.files[0]) openFile(pi.files[0]); pi.value = ''; });
@@ -745,6 +779,7 @@
   /* ---------- đặt lại về mặc định (bấm 2 lần để xác nhận) ---------- */
   function resetAll() {
     Object.assign(S, { data: null, courses: [], skip: {}, disabled: {}, off: {}, busy: [], manual: {}, limit: 1000000, interleave: true, adjacent: false });
+    M.plan = ''; M.pend = null;
     resetResults(); activate(null); $('#fileStatus').innerHTML = '';
     try { localStorage.removeItem(LS_STATE); localStorage.removeItem(LS_DATA); } catch (e) { /* bỏ qua */ }
     $('#addCode').value = ''; $('#addMsg').textContent = ''; hideSug();
