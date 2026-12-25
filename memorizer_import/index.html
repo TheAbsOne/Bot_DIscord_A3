@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">
+<title>Memorizer: nhập chat Messenger</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<h1>Memorizer: nhập chat Messenger</h1>
+<p class="muted">Mọi thứ chạy trên máy này, không gửi gì lên mạng.</p>
+<section><h2>1. Chọn thư mục đã giải nén</h2>
+<input type="file" id="dir" webkitdirectory multiple aria-label="Thư mục dữ liệu Messenger">
+<p id="status" role="status"></p></section>
+<section id="s2" hidden><h2>2. Chọn nhóm chat</h2>
+<p class="muted">Chỉ hiện đoạn chat từ 3 người. Nếu cùng một nhóm có ở cả hai gói, tick cả hai để gộp.</p>
+<input type="search" id="q" placeholder="Tìm tên nhóm hoặc thành viên" aria-label="Tìm nhóm">
+<div id="groups"></div>
+<label>Lấy tối đa <input type="number" id="limit" value="300" min="10" max="2000" step="10"> khoảnh khắc</label>
+<label><input type="checkbox" id="mediaOnly"> Gồm cả tin chỉ có ảnh/video, không có chữ</label>
+<button id="run">Tìm khoảnh khắc</button></section>
+<section id="s3" hidden><h2>3. Duyệt rồi xuất</h2>
+<p id="summary"></p>
+<div class="bar"><button id="save">Xuất file cho bot</button> <span id="count"></span></div>
+<div id="moments"></div></section>
+</main><script src="core.js"></script><script src="app.js"></script></body></html>

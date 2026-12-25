@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ImageDown, Share2, Trash2 } from 'lucide-react';
+import { CalendarCheck, ImageDown, Share2, Trash2 } from 'lucide-react';
 import { CandidatePool } from './components/CandidatePool';
 import { CourseForm } from './components/CourseForm';
 import { ShareModal } from './components/ShareModal';
@@ -11,6 +11,8 @@ import type {
   SharePayload,
   TimetableSettings,
 } from './types/timetable';
+import { buildTkbPlan } from './utils/exportPlan';
+import type { TkbPlan } from './utils/exportPlan';
 import { exportTimetableToPng } from './utils/exportPng';
 import { parseTimetableFile } from './utils/fileParser';
 import {
@@ -24,6 +26,9 @@ import {
   parseShareJson,
   unassignCourse,
 } from './utils/scheduler';
+
+// Chỉ có khi mở từ trang của bot (bot/web/bridge.js), dùng để đưa lịch học lên lịch rảnh chung.
+const A3_LICH = (window as { A3_LICH?: { send: (plan: TkbPlan) => void } }).A3_LICH;
 
 const STORAGE_KEY = 'neu-timetable-planner:v1';
 const CATALOG_STORAGE_KEY = 'neu-timetable-master-catalog:v1';
@@ -394,6 +399,22 @@ export default function App() {
               <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
               Chia sẻ / Xuất JSON
             </button>
+
+            {A3_LICH && (
+              <button
+                type="button"
+                onClick={() =>
+                  A3_LICH.send(
+                    buildTkbPlan(courses, settings, { source: masterCatalog?.metadata.fileName }),
+                  )
+                }
+                disabled={stats.placed === 0}
+                className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-45 disabled:pointer-events-none rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <CalendarCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                Đưa lên lịch chung
+              </button>
+            )}
           </div>
         </div>
       </header>

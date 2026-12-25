@@ -1,0 +1,19 @@
+{
+  "name": "bot-discord-a3",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "test": "node --test",
+    "build": "node scripts/build.js",
+    "db:create": "wrangler d1 create bot-a3 --binding DB --location apac --update-config --use-remote=false",
+    "dev": "npm run build && wrangler d1 migrations apply DB --local --force && wrangler dev",
+    "deploy": "npm run build && wrangler d1 migrations apply DB --remote --force && wrangler deploy",
+    "register": "node scripts/register.js"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

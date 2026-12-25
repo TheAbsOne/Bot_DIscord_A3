@@ -473,7 +473,7 @@
     return R;
   }
 
-  /* ---------- đọc lại file kế hoạch đã xuất (format "hust-tkb-plan") ----------
+  /* ---------- đọc lại file kế hoạch đã xuất (format "tkb-plan" v2, và bản cũ "hust-tkb-plan" v1) ----------
      Lớp có trong file TKB đang nạp thì lấy theo file TKB (thông tin mới nhất); không có thì dựng lại từ lịch lưu trong kế hoạch.
      Trả về { picks:[{hp,kind,opt}], info: Map hp->{hp,name,credits}, missing:[mã lớp], changed:[mã lớp], createdAt, source } */
   const hmToMin = t => { const m = String(t || '').match(/^(\d{1,2}):([0-5]\d)$/); return m ? +m[1] * 60 + +m[2] : NaN; };
@@ -487,7 +487,8 @@
       const at = /position (\d+)/.exec(e.message), line = at ? text.slice(0, +at[1]).split('\n').length : 0;
       throw new Error('Nội dung không phải JSON hợp lệ' + (line ? ', lỗi gần dòng ' + line : /end of JSON/i.test(e.message) ? ', file bị thiếu phần cuối' : '') + '.');
     }
-    if (!p || p.format !== 'hust-tkb-plan') throw new Error('Không phải file kế hoạch của app (thiếu format "hust-tkb-plan").');
+    if (!p || (p.format !== 'tkb-plan' && p.format !== 'hust-tkb-plan')) throw new Error('Không phải file kế hoạch của app (thiếu format "tkb-plan").');
+    if (p.format === 'tkb-plan' && p.school !== 'HUST') throw new Error('Đây là file kế hoạch của trường ' + (clean(p.school) || 'khác') + ', không phải HUST.');
     if (!Array.isArray(p.courses) || !p.courses.length) throw new Error('File kế hoạch không có môn nào (phần courses bị thiếu hoặc sai).');
     const errs = [], seen = new Set(), chosen = new Set(), isObj = x => !!x && typeof x === 'object' && !Array.isArray(x), isId = v => /^\d+$/.test(String(v));
     p.courses.forEach((c, i) => {

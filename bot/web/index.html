@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lịch chung A3</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="out">
+  <h1>Lịch chung</h1>
+  <p id="outMsg">Đang mở lịch…</p>
+</main>
+
+<div id="in" hidden>
+  <header class="row"><h1>Lịch chung</h1><span class="sp"></span><button id="undo">Hoàn tác</button></header>
+  <section>
+    <div class="grid" id="all"></div>
+    <p id="sum"></p>
+  </section>
+
+  <section>
+    <h2>Lịch của <span id="who"></span></h2>
+    <p class="mu">Bấm ô để đổi bận hoặc rảnh. Khung này dùng cho mọi tuần, đổi lúc nào cũng được.</p>
+    <div class="grid" id="mine"></div>
+    <div class="row"><button id="reset">Đặt tất cả về rảnh</button><span id="msg" class="mu" aria-live="polite" aria-atomic="true"></span></div>
+  </section>
+
+  <section id="nap">
+    <h2>Lịch học</h2>
+    <p class="mu">Xếp lịch bằng tool của trường rồi đưa lên đây. Buổi nào có môn thì cả buổi đó thành bận.</p>
+    <div id="tools"></div>
+    <label for="file">Hoặc nạp file JSON đã xuất</label> <input type="file" id="file" accept=".json,application/json">
+    <p id="err" class="err" aria-live="polite"></p>
+    <div id="pend" hidden>
+      <strong id="pTitle"></strong>
+      <p class="mu" id="pList"></p>
+      <div class="row"><label for="owner">Lịch của</label><select id="owner"></select><span class="mu" id="pNote"></span></div>
+      <div class="row"><button id="put" class="key">Đưa lên lịch chung</button><button id="skip">Không đưa lên</button></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Kỷ niệm</h2>
+    <p class="mu">Đang có <span id="mCount"></span> khoảnh khắc cho lệnh /nho. Nạp thêm bằng file a3-moments.json do trang memorizer_import xuất ra; nạp lại không bị trùng.</p>
+    <label for="mFile">File khoảnh khắc</label> <input type="file" id="mFile" accept=".json,application/json">
+    <p id="mMsg" aria-live="polite"></p>
+  </section>
+</div>
+<script type="module" src="calendar.js"></script>
+</body>
+</html>

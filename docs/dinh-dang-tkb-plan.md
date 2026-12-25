@@ -15,7 +15,7 @@ Tên file: `tkb-plan_<TRƯỜNG>_YYYYMMDD-HHMM.json`, ví dụ `tkb-plan_NEU_202
 | `createdAt` | chuỗi ISO 8601 | Lúc xuất file. |
 | `source` | chuỗi | Tên hoặc tiêu đề file TKB tổng đã dùng; có thể rỗng. |
 | `about` | chuỗi | Ghi chú đọc cho người. Bot bỏ qua. |
-| `classIds` | mảng chuỗi | Mã các lớp đã chọn (rank 1 của mọi môn). |
+| `classIds` | mảng chuỗi | Mã các lớp đã chọn (rank 1 của mọi môn). HUST: các mã **cần đăng ký**, theo đúng thứ tự (lấy từ `registerIds`). |
 | `courses` | mảng | Danh sách môn, xem dưới. |
 | `extensions` | đối tượng, tùy chọn | Dữ liệu riêng của từng tool (ví dụ khôi phục trạng thái). **Bot bỏ qua.** |
 
@@ -35,7 +35,8 @@ Tên file: `tkb-plan_<TRƯỜNG>_YYYYMMDD-HHMM.json`, ví dụ `tkb-plan_NEU_202
 |---|---|---|
 | `rank` | số | Bắt đầu từ 1. |
 | `classIds` | mảng chuỗi | Mã lớp (một lớp, hoặc cặp LT + BT đi kèm ở HUST). |
-| `classes` | mảng | `{ id, type, linkedTo, className? }`. `type` ví dụ `LT`, `BT`, `LT+BT`, `TL`, `TN`. |
+| `registerIds` | mảng chuỗi, tùy chọn | Mã cần đăng ký của choice này (chỉ HUST). Bot bỏ qua. |
+| `classes` | mảng | `{ id, type, linkedTo, className?, note?, program? }`. `type` ví dụ `LT`, `BT`, `LT+BT`, `TL`, `TN`. |
 | `schedule` | mảng | **Mọi buổi học hằng tuần** của các lớp trong choice, xem dưới. |
 
 ### `schedule[]` (một buổi học)

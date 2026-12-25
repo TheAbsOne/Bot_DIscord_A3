@@ -587,7 +587,8 @@
   }
 
   /* ---------- các phần hiển thị dùng chung cho hai tab ---------- */
-  const ACT_BTNS = '<button type="button" data-act="copy">Sao chép danh sách lớp</button><button type="button" data-act="export" title="Tải file kế hoạch đăng ký cho tool đăng ký lớp">Xuất kế hoạch (.json)</button><button type="button" data-act="copyjson" title="Sao chép nội dung kế hoạch để dán vào tool đăng ký lớp">Sao chép JSON</button>';
+  const ACT_BTNS = '<button type="button" data-act="copy">Sao chép danh sách lớp</button><button type="button" data-act="export" title="Tải file kế hoạch đăng ký cho tool đăng ký lớp">Xuất kế hoạch (.json)</button><button type="button" data-act="copyjson" title="Sao chép nội dung kế hoạch để dán vào tool đăng ký lớp">Sao chép JSON</button>'
+    + (window.A3_LICH ? '<button type="button" data-act="lich" title="Đưa lịch học này lên lịch rảnh chung của nhóm">Đưa lên lịch chung</button>' : ''); // chỉ có khi mở từ trang của bot
   const codesText = picks => picks.map(p => `${p.hp}${p.kind === 'tn' ? ' (TN)' : ''}: ${p.opt.regIds.join(' + ')}`).join('\n');
   function chipsHTML(picks) {
     const m = T.metricsOf(picks.map(p => p.opt)), hrs = v => (v / 60).toFixed(1).replace('.0', '') + 'h';
@@ -625,14 +626,14 @@
       registerIds: o.regIds,
       classIds: o.ids,
       classes: o.classes.map(k => ({ id: k.id, type: k.type, linkedTo: k.kem && k.kem !== k.id ? k.kem : null, note: k.note || '', program: k.program || '' })),
-      schedule: o.sessions.map(x => ({ classId: x.classId, day: x.day, start: T.fmtTime(x.s), end: T.fmtTime(x.e), weeks: x.weeks, room: x.room || '' }))
+      schedule: o.sessions.map(x => ({ classId: x.classId, day: x.day, start: T.fmtTime(x.s), end: T.fmtTime(x.e), periods: null, weeks: x.weeks, room: x.room || '' }))
     });
     const courses = picks.map(p => {
       const c = courseInfo(p.hp);
       return { hp: p.hp, name: c ? c.name : '', credits: c ? c.credits : 0, kind: p.kind, choices: variants(p.opt).map((o, i) => choice(o, i + 1)) };
     });
     return {
-      format: 'hust-tkb-plan', version: 1,
+      format: 'tkb-plan', version: 2, school: 'HUST',   // định dạng chung, xem docs/dinh-dang-tkb-plan.md
       createdAt: new Date().toISOString(),
       source: S.data ? S.data.title || S.data.source || '' : (s && s.source) || '',
       about: 'courses[].choices xếp theo ưu tiên: rank 1 là lớp trong phương án đã chọn, các rank sau có cùng lịch học và có thể thay thế. day: 2..7 = Thứ 2..Thứ 7, 8 = Chủ nhật. Giờ dạng HH:MM, weeks là các tuần học. classIds ở ngoài cùng là các mã cần đăng ký, theo đúng thứ tự (mã TN trước); môn có LT và BT tách riêng chỉ ghi mã BT. Trong mỗi choice: registerIds là mã cần đăng ký, classIds là mọi lớp sẽ học.',
@@ -651,7 +652,7 @@
   }
   function planFileName() {
     const d = new Date(), p = n => String(n).padStart(2, '0');
-    return `ke-hoach-dang-ky_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+    return `tkb-plan_HUST_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
   }
   async function copyText(t) {
     try { await navigator.clipboard.writeText(t); } catch (e) { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); } catch (e2) { /* bỏ qua */ } a.remove(); }
@@ -687,7 +688,7 @@
   async function pastePlan() {
     let t = '';
     try { t = await navigator.clipboard.readText(); } catch (e) { /* trình duyệt chặn đọc clipboard */ }
-    if (!/hust-tkb-plan/.test(t)) t = window.prompt('Dán nội dung JSON của kế hoạch vào đây:') || '';
+    if (!/tkb-plan/.test(t)) t = window.prompt('Dán nội dung JSON của kế hoạch vào đây:') || '';
     if (t.trim()) importPlan(t, '');
   }
   async function openFile(file) {
@@ -763,6 +764,7 @@
       const id = e.target.dataset.act;
       if (id === 'copy') { await copyText(codesText(currentPicks())); flash(e.target, 'Đã sao chép'); }
       else if (id === 'export') { const p = buildPlan(); if (p) { downloadText(planFileName(), planJSON(p)); flash(e.target, 'Đã tải xuống'); } }
+      else if (id === 'lich') { const p = buildPlan(); if (p) window.A3_LICH.send(p); }
       else if (id === 'copyjson') { const p = buildPlan(); if (p) { await copyText(planJSON(p)); flash(e.target, 'Đã sao chép'); } }
     });
   }
